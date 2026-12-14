@@ -2,7 +2,10 @@ package plist
 
 import (
 	"encoding"
+	"errors"
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -16,6 +19,7 @@ func TestInvalidMarshal(t *testing.T) {
 		{"Nil", nil},
 		{"Map with integer keys", map[int]string{1: "hi"}},
 		{"Channel", make(chan int)},
+		{"Value in an interface with methods", struct{ S fmt.Stringer }{S: FormatXML}},
 	}
 
 	for _, v := range tests {
@@ -140,22 +144,57 @@ func marshalThenUnmarshal(t *testing.T, value any, format Format, out any) {
 
 func TestMarshalNilArrayElement(t *testing.T) {
 	values := map[string]any{
-		"nil interface":  []any{"a", nil, "b"},
-		"nil pointer":    []*string{new(string), nil},
-		"nil marshaler":  []any{"a", nilMarshaler{}},
-		"only nil":       []any{nil},
-		"nil in a field": struct{ List []any }{[]any{nil, "a"}},
+		"nil interface":   []any{"a", nil, "b"},
+		"nil pointer":     []*string{new(string), nil},
+		"nil marshaler":   []any{"a", nilMarshaler{}},
+		"only nil":        []any{nil},
+		"nil in a field":  struct{ List []any }{[]any{nil, "a"}},
+		"nil in an array": [3]*int{new(int), nil, new(int)},
+		"typed nil":       []any{(*Cat)(nil)},
 	}
 	for name, value := range values {
-		for _, format := range []Format{FormatXML, FormatBinary} {
+		for _, format := range allFormats {
 			t.Run(name+"/"+format.String(), func(t *testing.T) {
-				var xml, got any
-				marshalThenUnmarshal(t, value, FormatXML, &xml)
-				marshalThenUnmarshal(t, value, format, &got)
-				if !reflect.DeepEqual(got, xml) {
-					t.Errorf("decoded %#v, want %#v", got, xml)
+				data, err := Marshal(value, format)
+				if !errors.Is(err, errNilArrayElement) {
+					t.Errorf("encoded %q with error %v, want %v", data, err, errNilArrayElement)
 				}
 			})
+		}
+	}
+
+	empty := map[string]any{"nil slice": [][]string{nil}, "nil map": []map[string]string{nil}}
+	for name, value := range empty {
+		for _, format := range allFormats {
+			if _, err := Marshal(value, format); err != nil {
+				t.Errorf("%s in %s: %v, want an empty container", name, format, err)
+			}
+		}
+	}
+}
+
+func TestMarshalNilMapValue(t *testing.T) {
+	values := map[string]any{
+		"nil interface":  map[string]any{"a": 1, "b": nil},
+		"nil pointer":    map[string]*string{"b": nil},
+		"nil marshaler":  map[string]any{"b": nilMarshaler{}},
+		"typed nil":      map[string]any{"b": (*Cat)(nil)},
+		"nil in a field": struct{ M map[string]any }{map[string]any{"b": nil}},
+	}
+	for name, value := range values {
+		for _, format := range allFormats {
+			t.Run(name+"/"+format.String(), func(t *testing.T) {
+				data, err := Marshal(value, format)
+				if !errors.Is(err, errNilMapValue) || !strings.Contains(err.Error(), `key "b"`) {
+					t.Errorf("encoded %q with error %v, want %v for key b", data, err, errNilMapValue)
+				}
+			})
+		}
+	}
+
+	for _, format := range allFormats {
+		if _, err := Marshal(map[string][]string{"a": nil}, format); err != nil {
+			t.Errorf("nil slice in %s: %v, want an empty array", format, err)
 		}
 	}
 }
@@ -188,13 +227,24 @@ func TestMarshalNilStructField(t *testing.T) {
 
 func TestMarshalNilPointerToValueReceiver(t *testing.T) {
 	values := map[string]any{
-		"time":           []*time.Time{nil},
-		"Marshaler":      []*valueMarshaler{nil},
-		"TextMarshaler":  []*valueTextMarshaler{nil},
-		"map value":      map[string]*valueTextMarshaler{"a": nil},
-		"pointer in any": []any{(*valueMarshaler)(nil)},
-		"Marshaler list": []Marshaler{(*valueMarshaler)(nil)},
-		"text list":      []encoding.TextMarshaler{(*valueTextMarshaler)(nil)},
+		"time": struct {
+			T *time.Time
+		}{},
+		"Marshaler": struct {
+			M *valueMarshaler
+		}{},
+		"TextMarshaler": struct {
+			T *valueTextMarshaler
+		}{},
+		"pointer in any": struct {
+			A any
+		}{(*valueMarshaler)(nil)},
+		"Marshaler field": struct {
+			M Marshaler
+		}{(*valueMarshaler)(nil)},
+		"text field": struct {
+			T encoding.TextMarshaler
+		}{(*valueTextMarshaler)(nil)},
 	}
 	for name, value := range values {
 		for _, format := range allFormats {
@@ -206,6 +256,32 @@ func TestMarshalNilPointerToValueReceiver(t *testing.T) {
 		}
 	}
 
+	lists := map[string]any{
+		"time list":      []*time.Time{nil},
+		"Marshaler list": []Marshaler{(*valueMarshaler)(nil)},
+		"text list":      []encoding.TextMarshaler{(*valueTextMarshaler)(nil)},
+	}
+	for name, value := range lists {
+		for _, format := range allFormats {
+			if _, err := Marshal(value, format); !errors.Is(err, errNilArrayElement) {
+				t.Errorf("%s in %s: error %v, want %v", name, format, err, errNilArrayElement)
+			}
+		}
+	}
+
+	maps := map[string]any{
+		"time map":      map[string]*time.Time{"a": nil},
+		"Marshaler map": map[string]*valueMarshaler{"a": nil},
+		"text map":      map[string]*valueTextMarshaler{"a": nil},
+	}
+	for name, value := range maps {
+		for _, format := range allFormats {
+			if _, err := Marshal(value, format); !errors.Is(err, errNilMapValue) {
+				t.Errorf("%s in %s: error %v, want %v", name, format, err, errNilMapValue)
+			}
+		}
+	}
+
 	for _, format := range allFormats {
 		if _, err := Marshal((*valueMarshaler)(nil), format); err == nil {
 			t.Errorf("%s: Marshal of a nil root pointer succeeded, want an error", format.String())
@@ -213,11 +289,38 @@ func TestMarshalNilPointerToValueReceiver(t *testing.T) {
 	}
 }
 
-func TestMarshalNilPointerReceiverIsCalled(t *testing.T) {
-	var got map[string]string
-	marshalThenUnmarshal(t, struct{ C *Cat }{}, FormatXML, &got)
-	if want := map[string]string{"C": "cat"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("decoded %#v, want %#v", got, want)
+type pointerText struct{}
+
+func (*pointerText) MarshalText() ([]byte, error) { return []byte("text"), nil }
+
+func TestMarshalNilPointerReceiverIsNotCalled(t *testing.T) {
+	value := struct {
+		C *Cat
+		T *pointerText
+		M Marshaler
+		N string
+	}{M: (*Cat)(nil), N: "n"}
+	for _, format := range allFormats {
+		var got map[string]string
+		marshalThenUnmarshal(t, value, format, &got)
+		if want := map[string]string{"N": "n"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: decoded %#v, want %#v", format, got, want)
+		}
+	}
+}
+
+func TestMarshalNilPointerInInterfaceWithMethods(t *testing.T) {
+	value := struct {
+		S fmt.Stringer
+		E error
+		N string
+	}{S: (*Format)(nil), E: (*SyntaxError)(nil), N: "n"}
+	for _, format := range allFormats {
+		var got map[string]string
+		marshalThenUnmarshal(t, value, format, &got)
+		if want := map[string]string{"N": "n"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: decoded %#v, want %#v", format, got, want)
+		}
 	}
 }
 

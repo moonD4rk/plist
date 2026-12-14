@@ -77,9 +77,9 @@ func (e *Encoder) Encode(v any) (err error) {
 //
 // Marshal traverses the value v recursively.
 // The property list formats bear no representation for nil values: a nil pointer, a nil interface value and
-// a nil result of MarshalPlist are an error as the root value and are left out anywhere else.
-// A struct field or map entry holding one is not written, and an array element is skipped.
-// (The OpenStep and GNUstep formats write an empty array element in its place, which this package skips when decoding.)
+// a nil result of MarshalPlist. A struct field holding one is not written. As the root value, an array
+// element or a map value one is an error, in every format: leaving an element out would move those after it,
+// and a map would lose a key. The MarshalPlist or MarshalText method of a nil pointer is not called.
 //
 // Strings, integers of varying size, floats and booleans are encoded as the property list type of the same kind.
 // The OpenStep format has only strings and stores them all as such.
@@ -123,7 +123,8 @@ func (e *Encoder) Encode(v any) (err error) {
 // Pointer values encode as the value pointed to.
 //
 // Channel, complex, function and unsafe.Pointer values cannot be encoded, and neither can a value held in an
-// interface type that has methods. Any attempt to do so causes Marshal to return an error.
+// interface type that has methods, other than a nil pointer. Any attempt to do so causes Marshal to return
+// an error.
 //
 // Marshal does not detect cyclic data structures. Encoding one recurses until the program runs out of stack.
 func Marshal(v any, format Format) ([]byte, error) {
@@ -142,18 +143,21 @@ func MarshalIndent(v any, format Format, indent string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-var (
-	marshalerType     = reflect.TypeOf((*Marshaler)(nil)).Elem()
-	textMarshalerType = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
-	timeType          = reflect.TypeOf((*time.Time)(nil)).Elem()
-)
+var timeType = reflect.TypeOf((*time.Time)(nil)).Elem()
 
-// A method declared on the element type cannot be called through a nil pointer, so the pointer is left out.
-func isNilValueReceiver(val reflect.Value, interfaceType reflect.Type) bool {
-	for val.Kind() == reflect.Interface && !val.IsNil() {
+// isNil reports whether val is nil or an interface that holds a nil pointer.
+func isNil(val reflect.Value) bool {
+	if val.Kind() == reflect.Interface && !val.IsNil() {
 		val = val.Elem()
 	}
-	return val.Kind() == reflect.Ptr && val.IsNil() && val.Type().Elem().Implements(interfaceType)
+	switch val.Kind() {
+	case reflect.Invalid:
+		return true
+	case reflect.Ptr, reflect.Interface:
+		return val.IsNil()
+	default:
+		return false
+	}
 }
 
 // implementation returns val as a T, or a pointer to val when val is addressable and the pointer is a T.
@@ -230,13 +234,10 @@ func innermostValue(val reflect.Value) reflect.Value {
 }
 
 func (e *Encoder) marshal(val reflect.Value) cfValue {
-	if !val.IsValid() {
+	if isNil(val) {
 		return nil
 	}
 
-	if isNilValueReceiver(val, marshalerType) {
-		return nil
-	}
 	if m, ok := implementation[Marshaler](val); ok {
 		return e.marshalMarshaler(m)
 	}
@@ -253,9 +254,6 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 	}
 
 	// Check for text marshaler.
-	if isNilValueReceiver(val, textMarshalerType) {
-		return nil
-	}
 	if tm, ok := implementation[encoding.TextMarshaler](val); ok {
 		return e.marshalTextMarshaler(tm)
 	}
@@ -306,9 +304,10 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 			return cfData(b)
 		}
 		values := make([]cfValue, val.Len())
-		for i, length := 0, val.Len(); i < length; i++ {
-			if elem := e.marshal(val.Index(i)); elem != nil {
-				values[i] = elem
+		for i := range values {
+			values[i] = e.marshal(val.Index(i))
+			if values[i] == nil {
+				panic(errNilArrayElement)
 			}
 		}
 		return &cfArray{values}
@@ -323,10 +322,12 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 			values: make([]cfValue, 0, l),
 		}
 		for _, keyv := range val.MapKeys() {
-			if elem := e.marshal(val.MapIndex(keyv)); elem != nil {
-				dict.keys = append(dict.keys, keyv.String())
-				dict.values = append(dict.values, elem)
+			elem := e.marshal(val.MapIndex(keyv))
+			if elem == nil {
+				panic(fmt.Errorf("%w for key %q", errNilMapValue, keyv.String()))
 			}
+			dict.keys = append(dict.keys, keyv.String())
+			dict.values = append(dict.values, elem)
 		}
 		return dict
 	default:

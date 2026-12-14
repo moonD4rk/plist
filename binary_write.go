@@ -132,9 +132,7 @@ func (w *binaryWriter) flatten(value cfValue) {
 		}
 	case *cfArray:
 		for _, v := range value.values {
-			if v != nil {
-				w.flatten(v)
-			}
+			w.flatten(v)
 		}
 	}
 }
@@ -338,18 +336,8 @@ func (w *binaryWriter) writeDict(dict *cfDict) {
 }
 
 func (w *binaryWriter) writeArray(values []cfValue) {
-	count := 0
+	w.writeMarker(markerArray, uint64(len(values)))
 	for _, v := range values {
-		if v != nil {
-			count++
-		}
-	}
-
-	w.writeMarker(markerArray, uint64(count))
-	for _, v := range values {
-		if v == nil {
-			continue
-		}
 		index, ok := w.indexOf(v)
 		if !ok {
 			panic(errors.New("failed to find value in object map during serialization"))
