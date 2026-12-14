@@ -258,6 +258,17 @@ func (d *Decoder) unmarshalCoerced(s string, dst reflect.Value) {
 	}
 }
 
+// openStepUID returns the UID that a dictionary of an OpenStep document stands for. Only the decoder
+// can tell: a text document shows its format once it is read to the end.
+func (d *Decoder) openStepUID(src cfValue) cfValue {
+	if dict, ok := src.(*cfDict); ok && d.coerceStrings {
+		if uid, ok := dict.stringUID(); ok {
+			return uid
+		}
+	}
+	return src
+}
+
 // indirect follows pointers, allocating nil ones, and the non-nil pointer an interface holds.
 // It follows each such pointer once, so that an interface that leads back to itself is replaced.
 func indirect(dst reflect.Value) reflect.Value {
@@ -296,6 +307,7 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 	if !dst.IsValid() {
 		panic(plistError{errNotSettable})
 	}
+	src = d.openStepUID(src)
 
 	dst = indirect(dst)
 	if isEmptyInterface(dst) {
@@ -474,7 +486,7 @@ func (d *Decoder) unmarshalDict(dict *cfDict, dst reflect.Value) {
 
 /* *Interface is modeled after encoding/json */
 func (d *Decoder) valueInterface(src cfValue) any {
-	switch src := src.(type) {
+	switch src := d.openStepUID(src).(type) {
 	case cfString:
 		return string(src)
 	case *cfInteger:

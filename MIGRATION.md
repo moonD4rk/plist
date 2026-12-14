@@ -134,6 +134,7 @@ These documents are now a `*SyntaxError`, as they are for CoreFoundation and for
 - `\u` is an escape in GNUstep documents only. In an OpenStep document `\u0041` is the five characters `u0041`, as in CoreFoundation. v1 read it as `A` in both. `\U` is an escape in both formats.
 - The line separator U+2028 and the paragraph separator U+2029 are white space between values and end a `//` comment, as in CoreFoundation. In v1 they were neither, so they made a document malformed or stretched a comment to the next line feed.
 - A block comment that starts with `/*/` runs to the next `*/`, as in CoreFoundation. v1 took `/*/` for a whole comment, so `(a, /*/ b, /*/ c)` had three elements and now has two.
+- A dictionary `{CF$UID = 5;}` whose number is a string is a `UID` in an OpenStep document and a dictionary in a GNUstep document, wherever it stands. v1 decided by whether a GNUstep value came before it in the document.
 - A pair of `\U` escapes that form a UTF-16 surrogate pair reads as one character. v1 gave two U+FFFD.
 - An OpenStep document turns on the conversion of strings to numbers, booleans and dates for that document only. In v1 it stayed on for later documents decoded by the same `Decoder`.
 

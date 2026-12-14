@@ -472,7 +472,7 @@ loop:
 	}
 
 	dict := &cfDict{keys: keys, values: values}
-	return dict.maybeUID(p.format == FormatOpenStep)
+	return dict.maybeUID()
 }
 
 // parseArray reads an array after its '('. A comma stands between two elements and may follow the last one.

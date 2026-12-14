@@ -264,7 +264,7 @@ func (p *xmlParser) parseDict() cfValue {
 				panic(errors.New("missing value in dictionary"))
 			}
 			dict := &cfDict{keys: keys, values: values}
-			return dict.maybeUID(false)
+			return dict.maybeUID()
 		case xml.StartElement:
 			if token.Name.Space == "" && token.Name.Local == xmlKeyTag {
 				if key != nil {

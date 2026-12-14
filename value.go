@@ -40,22 +40,25 @@ func (d *cfDict) sort() {
 	sort.Sort(d)
 }
 
-func (d *cfDict) maybeUID(coerceStrings bool) cfValue {
-	if len(d.keys) == 1 && d.keys[0] == cfUIDMagic && len(d.values) == 1 {
-		value := d.values[0]
-		if integer, ok := value.(*cfInteger); ok {
+// maybeUID returns the UID that d stands for, or d itself.
+func (d *cfDict) maybeUID() cfValue {
+	if len(d.keys) == 1 && d.keys[0] == cfUIDMagic {
+		if integer, ok := d.values[0].(*cfInteger); ok {
 			return cfUID(integer.value)
-		}
-		// Openstep only has cfString. Act like the unmarshaller a bit.
-		if coerceStrings {
-			if str, ok := value.(cfString); ok {
-				if i, err := strconv.ParseUint(string(str), 10, 64); err == nil {
-					return cfUID(i)
-				}
-			}
 		}
 	}
 	return d
+}
+
+// stringUID returns the UID that d stands for in an OpenStep document, where the number is a string.
+func (d *cfDict) stringUID() (cfUID, bool) {
+	if len(d.keys) == 1 && d.keys[0] == cfUIDMagic {
+		if text, ok := d.values[0].(cfString); ok {
+			n, err := strconv.ParseUint(string(text), 10, 64)
+			return cfUID(n), err == nil
+		}
+	}
+	return 0, false
 }
 
 type cfArray struct {

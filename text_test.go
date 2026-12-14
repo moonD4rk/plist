@@ -355,3 +355,39 @@ func TestGNUstepBooleans(t *testing.T) {
 		}
 	}
 }
+
+func TestTextUIDDoesNotDependOnPosition(t *testing.T) {
+	tests := []struct {
+		document string
+		format   Format
+		want     any
+	}{
+		{`{a = {CF$UID = 5;}; b = c;}`, FormatOpenStep, UID(5)},
+		{`{a = {"CF$UID" = "5";}; b = c;}`, FormatOpenStep, UID(5)},
+		{`{a = {CF$UID = x;}; b = c;}`, FormatOpenStep, map[string]any{"CF$UID": "x"}},
+		{`{a = {CF$UID = -5;}; b = c;}`, FormatOpenStep, map[string]any{"CF$UID": "-5"}},
+		{`{a = {CF$UID = 5; d = e;}; b = c;}`, FormatOpenStep, map[string]any{"CF$UID": "5", "d": "e"}},
+		{`{a = {CF$UID = 5;}; b = <*I1>;}`, FormatGNUstep, map[string]any{"CF$UID": "5"}},
+		{`{b = <*I1>; a = {CF$UID = 5;};}`, FormatGNUstep, map[string]any{"CF$UID": "5"}},
+		{`{a = {CF$UID = <*I5>;}; b = c;}`, FormatGNUstep, UID(5)},
+		{`{b = c; a = {CF$UID = <*I5>;};}`, FormatGNUstep, UID(5)},
+	}
+	for _, tc := range tests {
+		var got map[string]any
+		dec := NewDecoder(strings.NewReader(tc.document))
+		if err := dec.Decode(&got); err != nil || dec.Format() != tc.format || !reflect.DeepEqual(got["a"], tc.want) {
+			t.Errorf("%s: decoded %#v as %v with error %v, want %#v as %v", tc.document, got["a"], dec.Format(), err, tc.want, tc.format)
+		}
+	}
+
+	var typed struct{ A UID }
+	if err := Unmarshal([]byte(`{A = {CF$UID = 7;};}`), &typed); err != nil || typed.A != 7 {
+		t.Errorf("OpenStep UID into a UID field: %v with error %v", typed.A, err)
+	}
+	var asMap struct{ A map[string]string }
+	err := Unmarshal([]byte(`{A = {CF$UID = 7;};}`), &asMap)
+	var typeErr *UnmarshalTypeError
+	if !errors.As(err, &typeErr) || typeErr.Value != "UID" {
+		t.Errorf("OpenStep UID into a map field: error %v, want an UnmarshalTypeError for a UID", err)
+	}
+}
