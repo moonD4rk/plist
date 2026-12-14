@@ -77,7 +77,7 @@ type textParser struct {
 	start int
 	pos   int
 	width int
-	depth int
+	depth int // containers being read
 
 	// Octal and \u escapes mean one thing in an OpenStep document and another in a GNUstep one, and only
 	// a GNUstep value, which can come after them, tells the two apart. So a document is read as OpenStep,
@@ -176,6 +176,8 @@ func (p *textParser) parseRoot() cfValue {
 		// A .strings file is a dictionary without braces; see -[NSDictionary propertyListFromStringsFileFormat:].
 		p.start = 0
 		p.pos = 0
+		p.enter()
+		defer p.leave()
 		value = p.parseDict(true)
 	}
 	return value
@@ -621,13 +623,18 @@ func (p *textParser) parseHexData() cfData {
 	}
 }
 
-func (p *textParser) parseValue() cfValue {
+func (p *textParser) enter() {
 	p.depth++
 	if p.depth > maxParseDepth {
 		panic(errMaxDepthExceeded)
 	}
-	defer func() { p.depth-- }()
+}
 
+func (p *textParser) leave() {
+	p.depth--
+}
+
+func (p *textParser) parseValue() cfValue {
 	p.skipWhitespaceAndComments()
 	switch p.next() {
 	case eof:
@@ -647,8 +654,12 @@ func (p *textParser) parseValue() cfValue {
 	case '"':
 		return p.parseQuotedString()
 	case '{':
+		p.enter()
+		defer p.leave()
 		return p.parseDict(false)
 	case '(':
+		p.enter()
+		defer p.leave()
 		return p.parseArray()
 	default:
 		p.backup()

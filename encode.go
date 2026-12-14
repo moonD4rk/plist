@@ -19,6 +19,7 @@ type Encoder struct {
 	format Format
 
 	indent string
+	depth  int // containers being encoded
 }
 
 // NewEncoder returns an Encoder that writes property lists to w in the given format.
@@ -56,6 +57,7 @@ func (e *Encoder) Encode(v any) (err error) {
 		}
 	}()
 
+	e.depth = 0
 	root := e.marshal(reflect.ValueOf(v))
 	if root == nil {
 		panic(plistError{errors.New("plist: no root element to encode")})
@@ -134,8 +136,9 @@ func (e *Encoder) Encode(v any) (err error) {
 // encoding.TextMarshaler. Any attempt to do so causes Marshal to return an error. Marshal returns the error
 // of a MarshalPlist or MarshalText method as it is, and does not recover a panic in one.
 //
-// Marshal does not detect cyclic data structures. Encoding one recurses until the program runs out of stack,
-// unless the cycle is made of pointers, interface values and MarshalPlist results alone, which is an error.
+// Marshal returns an error for arrays and dictionaries nested deeper than Unmarshal reads them. A value that
+// contains itself is such a value, and so is a pointer, an interface value or a MarshalPlist result that
+// leads back to itself: Marshal does not look for cycles, it stops at the limit.
 func Marshal(v any, format Format) ([]byte, error) {
 	return MarshalIndent(v, format, "")
 }
@@ -226,8 +229,23 @@ func isXMLChar(r rune) bool {
 	return r >= 0x20 && r != 0xFFFE && r != 0xFFFF || r == '\t' || r == '\n' || r == '\r'
 }
 
+// enter counts a container that is about to be encoded. Without the limit a value that contains itself
+// would recurse until the stack overflows, and a deeper document could not be read back.
+func (e *Encoder) enter() {
+	e.depth++
+	if e.depth > maxParseDepth {
+		panic(plistError{errTooDeep})
+	}
+}
+
+func (e *Encoder) leave() {
+	e.depth--
+}
+
 // marshalStruct marshals a reflected struct value to a plist dictionary
 func (e *Encoder) marshalStruct(typ reflect.Type, val reflect.Value) cfValue {
+	e.enter()
+	defer e.leave()
 	fields := cachedFields(typ)
 
 	dict := &cfDict{
@@ -313,6 +331,11 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 		if val.Uint() > math.MaxUint32 {
 			panic(plistError{fmt.Errorf("plist: cannot encode UID %d: %w", val.Uint(), errUIDRange)})
 		}
+		if e.format != FormatBinary {
+			// Outside the binary format a UID is written as a dictionary.
+			e.enter()
+			e.leave()
+		}
 		return cfUID(val.Uint())
 	}
 
@@ -347,6 +370,8 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 			}
 			return cfData(b)
 		}
+		e.enter()
+		defer e.leave()
 		values := make([]cfValue, val.Len())
 		for i := range values {
 			values[i] = e.marshal(val.Index(i))
@@ -360,6 +385,8 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 			panic(plistError{&unsupportedTypeError{typ}})
 		}
 
+		e.enter()
+		defer e.leave()
 		l := val.Len()
 		dict := &cfDict{
 			keys:   make([]string, 0, l),

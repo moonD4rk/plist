@@ -205,6 +205,12 @@ A nil value is a nil pointer, a nil interface value or a nil result of `MarshalP
 
 A binary date is a 64-bit float of seconds since 2001. v2 converts the whole seconds exactly and rounds only the fraction. v1 rounded the nanoseconds since 1970 first, so a date after the year 2116 could be written a microsecond early, `23:47:01` coming back as `23:47:00.999999046`. The bytes written for a date with a fraction of a second can differ from v1's in the last bit.
 
+### Nesting depth and values that contain themselves
+
+`Marshal` returns the error `plist: cannot encode a value that nests too deeply or contains itself` for arrays and dictionaries nested more than 128 deep, the depth `Unmarshal` reads. v1 wrote such a document, which neither it nor v2 could read back, and ran out of stack, ending the program, for a value that contains itself: a pointer cycle, a map or a slice that holds itself.
+
+`Unmarshal` counts that depth the same way in every format, as arrays and dictionaries inside one another. v1 also counted the `<plist>` element and the innermost value, so an XML document could nest 126 deep, a text document 127 and a binary one 128.
+
 ### Strings that cannot be written
 
 - A string or a dictionary key that is not valid UTF-8 is the error `plist: cannot encode a string that is not valid UTF-8`, in every format. v1 wrote U+FFFD for each invalid byte, so the string did not come back as it was, and two keys could become one.

@@ -33,7 +33,20 @@ var base64Whitespace = strings.NewReplacer("\t", "", "\n", "", " ", "", "\r", ""
 
 type xmlParser struct {
 	decoder *xml.Decoder
-	depth   int
+	started bool // the root element has been read
+	depth   int  // containers being read, and plist elements inside the root
+}
+
+func (p *xmlParser) enter() {
+	p.depth++
+	if p.depth > maxParseDepth {
+		// Not notXMLError: the text parser would walk the same depth again.
+		panic(errMaxDepthExceeded)
+	}
+}
+
+func (p *xmlParser) leave() {
+	p.depth--
 }
 
 func newXMLParser(data []byte) *xmlParser {
@@ -145,12 +158,8 @@ func (p *xmlParser) text(element string) string {
 }
 
 func (p *xmlParser) parseElement(element xml.StartElement) cfValue {
-	p.depth++
-	if p.depth > maxParseDepth {
-		// Not notXMLError: the text parser would walk the same depth again.
-		panic(errMaxDepthExceeded)
-	}
-	defer func() { p.depth-- }()
+	root := !p.started
+	p.started = true
 
 	name := element.Name.Local
 	if element.Name.Space != "" {
@@ -159,6 +168,10 @@ func (p *xmlParser) parseElement(element xml.StartElement) cfValue {
 	}
 	switch name {
 	case xmlPlistTag:
+		if !root {
+			p.enter()
+			defer p.leave()
+		}
 		return p.parsePlist()
 	case xmlStringTag:
 		return cfString(p.text(name))
@@ -176,12 +189,16 @@ func (p *xmlParser) parseElement(element xml.StartElement) cfValue {
 	case xmlDataTag:
 		return cfData(must(base64.StdEncoding.DecodeString(base64Whitespace.Replace(p.text(name)))))
 	case xmlDictTag:
+		p.enter()
+		defer p.leave()
 		return p.parseDict()
 	case xmlArrayTag:
+		p.enter()
+		defer p.leave()
 		return p.parseArray()
 	}
 
-	if p.depth == 1 {
+	if root {
 		// An OpenStep document can start with data that looks like an element, as in <abab>.
 		panic(notXMLError{})
 	}

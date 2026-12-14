@@ -1,6 +1,8 @@
 package plist
 
-// The parsers recurse once per level of nesting, and a stack overflow is fatal: recover cannot catch it.
+// The parsers and the encoder recurse once per level of nesting, and a stack overflow is fatal: recover
+// cannot catch it. The limit counts containers inside one another, the same way in every format, so that
+// what one format can hold the others can, and what Marshal writes Unmarshal reads.
 const maxParseDepth = 128
 
 type limitError string
