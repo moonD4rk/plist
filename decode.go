@@ -122,18 +122,17 @@ func startsWithTag(data []byte) bool {
 //	[]any, for plist arrays
 //	map[string]any, for plist dictionaries
 //
-// If a property list value is not appropriate for a given value type, Unmarshal aborts immediately and returns an error.
-// So does a number outside the range of its target type; a real stored in a float32 is rounded to float32 precision.
+// If a property list value is not appropriate for the Go value it is stored in, Unmarshal stops and
+// returns an error. So does a number outside the range of its target type; a real stored in a float32
+// is rounded to float32 precision.
 //
-// As Go does not support 128-bit types, and we don't want to pretend we're giving the user integer types (as opposed to
-// secretly passing them structs), Unmarshal will drop the high 64 bits of any 128-bit integers encoded in binary property lists.
-// (This is important because CoreFoundation serializes some large 64-bit values as 128-bit values with an empty high half.)
+// Go has no 128-bit integer type, so Unmarshal keeps the low 64 bits of a 128-bit integer in a binary
+// property list. CoreFoundation writes some large 64-bit values that way, with an empty high half.
 //
-// When Unmarshal encounters an OpenStep property list, it will enter a relaxed parsing mode: OpenStep property lists can only store
-// plain old data as strings, so we will attempt to recover integer, floating-point, boolean and date values wherever they are necessary.
-// (for example, if Unmarshal attempts to unmarshal an OpenStep property list into a time.Time, it will try to parse the string it
-// receives as a time.) Integers must be decimal and in the range of the target type, and booleans are read by
-// strconv.ParseBool.
+// An OpenStep property list stores every value as a string. Unmarshal parses such a string as the
+// number, boolean or date that the Go value it is stored in needs: integers in decimal and in the range
+// of the target type, reals with strconv.ParseFloat, booleans with strconv.ParseBool, and dates in the
+// layout "2006-01-02 15:04:05 -0700".
 //
 // Unmarshal recognizes a binary property list by its magic number. It reads a document as XML if the
 // first character after an optional byte order mark and white space is '<', and as OpenStep or GNUstep

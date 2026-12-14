@@ -125,8 +125,8 @@ func Marshal(v any, format Format) ([]byte, error) {
 	return MarshalIndent(v, format, "")
 }
 
-// MarshalIndent works like Marshal, but each property list element
-// begins on a new line and is preceded by one copy of indent for each level it is nested, as described for Encoder.SetIndent.
+// MarshalIndent works like Marshal, but each property list element begins on a new line and is
+// preceded by one copy of indent for each level it is nested, as described for Encoder.SetIndent.
 func MarshalIndent(v any, format Format, indent string) ([]byte, error) {
 	buf := &bytes.Buffer{}
 	enc := NewEncoder(buf, format)
