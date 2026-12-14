@@ -150,7 +150,8 @@ func startsWithTag(data []byte) bool {
 // or if a key in a dictionary has no value.
 //
 // In OpenStep and GNUstep strings, a \U escape stands for a UTF-16 code unit, so a character above
-// U+FFFF takes two of them.
+// U+FFFF takes two of them. An octal escape stands for a byte in the NeXTSTEP encoding, as in
+// CoreFoundation: \351 is Ø.
 //
 // Unmarshal returns a *SyntaxError for a document that is not a well-formed property list, and an
 // *UnmarshalTypeError for a value that does not fit the Go value that takes its place: a value of

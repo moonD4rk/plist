@@ -117,6 +117,25 @@ func TestTextQuotedStringEscapes(t *testing.T) {
 	}
 }
 
+func TestTextOctalEscapes(t *testing.T) {
+	tests := []struct {
+		document string
+		want     string
+	}{
+		{`"\101\012"`, "A\n"},
+		{`"\351"`, "\u00D8"},
+		{`"\200\244\256"`, "\u00A0\u2044\uFB01"},
+		{`"\374\375\376\377"`, "\u00FE\u00FF\uFFFD\uFFFD"},
+		{`"x\401y\751"`, "x\x01y\u00D8"},
+	}
+	for _, tc := range tests {
+		var got string
+		if err := Unmarshal([]byte(tc.document), &got); err != nil || got != tc.want {
+			t.Errorf("%s: decoded %q with error %v, want %q", tc.document, got, err, tc.want)
+		}
+	}
+}
+
 func TestTextSurrogatePairEscapes(t *testing.T) {
 	tests := []struct {
 		document string
