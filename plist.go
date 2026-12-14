@@ -42,7 +42,7 @@ type UID uint64
 
 // Marshaler is the interface implemented by types that can marshal themselves into valid
 // property list objects. The returned value is marshaled in place of the original value
-// implementing Marshaler. A nil result is treated like a nil pointer: the value is left out.
+// implementing Marshaler. A nil result is treated as Marshal treats a nil pointer.
 //
 // If an error is returned by MarshalPlist, marshaling stops and the error is returned.
 type Marshaler interface {

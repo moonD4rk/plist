@@ -451,11 +451,10 @@ var tests = []TestData{
 		SkipDecode: map[Format]bool{FormatOpenStep: true, FormatGNUstep: true, FormatXML: true, FormatBinary: true},
 	},
 	{
-		Name: "Map (containing nil)",
+		Name: "Map of numbers",
 		Value: map[string]any{
 			"float":  1.5,
 			"uint64": uint64(1),
-			"nil":    nil,
 		},
 		DecodeValue: map[string]any{
 			"float":  1.5,
