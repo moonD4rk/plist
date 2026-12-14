@@ -38,6 +38,14 @@ var InvalidXMLPlists = []struct {
 	{"unclosed root tag", "<true>"},
 	{"two values in plist", "<plist><true/><false/></plist>"},
 	{"binary plist magic as XML", "bplist00"},
+	{"text before the root element", `<?xml version="1.0"?>x<plist><true/></plist>`},
+	{"text before the value", "<plist>x<true/></plist>"},
+	{"text after the value", "<plist><true/>x</plist>"},
+	{"text in an array", "<plist><array>x<true/></array></plist>"},
+	{"text before a key", "<plist><dict>x<key>a</key><true/></dict></plist>"},
+	{"text after a key", "<plist><dict><key>a</key>x<true/></dict></plist>"},
+	{"no-break space between elements", "<plist>\u00a0<true/></plist>"},
+	{"directive in the root element", "<plist><!DOCTYPE x><true/></plist>"},
 }
 
 func TestVariousIllegalXMLPlists(t *testing.T) {
@@ -99,5 +107,22 @@ func TestXMLEmptyData(t *testing.T) {
 	}
 	if back.Empty == nil || len(back.Empty) != 0 || len(back.Nil) != 0 {
 		t.Errorf("decoded %#v, want two empty values", back)
+	}
+}
+
+func TestXMLBetweenElements(t *testing.T) {
+	documents := []string{
+		"\xEF\xBB\xBF<plist><array><true/></array></plist>",
+		" \n<plist> <array>\r\n\t<true/> </array> </plist>",
+		"<plist><array><!--c--><true/><!--d--></array><!--e--></plist>",
+		"<plist><?pi x?><array><?pi x?><true/></array></plist>",
+		"<!--c--> <plist><array><true/></array></plist>",
+		"<plist><array><true/></array></plist>trailing text",
+	}
+	for _, document := range documents {
+		var got []bool
+		if err := Unmarshal([]byte(document), &got); err != nil || len(got) != 1 || !got[0] {
+			t.Errorf("Unmarshal(%q) = %v with error %v, want [true]", document, got, err)
+		}
 	}
 }

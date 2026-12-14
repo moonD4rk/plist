@@ -101,7 +101,8 @@ These documents are now a `*SyntaxError`:
 
 - a document that ends before its root element closes, such as `<plist><true>` or a missing `</plist>`;
 - a `<plist>` element with more than one value;
-- a `<key>` followed by another `<key>`, which v1 dropped without an error.
+- a `<key>` followed by another `<key>`, which v1 dropped without an error;
+- text other than white space between elements, such as `<plist>x<true/></plist>`, or a `<!DOCTYPE>` inside the root element. v1 ignored both.
 
 Content after the root element is still ignored, as `plutil` ignores it. Inside the `<plist>` element, what follows the value is now read up to `</plist>`, so it has to be XML that `encoding/xml` accepts, as everything before it always had to be. For example, a comment that contains `--` there is now an error, though `plutil` accepts it.
 

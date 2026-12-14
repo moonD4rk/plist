@@ -34,7 +34,7 @@ type xmlParser struct {
 }
 
 func newXMLParser(data []byte) *xmlParser {
-	return &xmlParser{decoder: xml.NewDecoder(bytes.NewReader(data))}
+	return &xmlParser{decoder: xml.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, utf8BOM)))}
 }
 
 func (p *xmlParser) parseDocument() (root cfValue, parseError error) {
@@ -51,13 +51,22 @@ func (p *xmlParser) parseDocument() (root cfValue, parseError error) {
 		}
 	}()
 
+	sawMarkup := false
 	for {
 		token, err := p.decoder.Token()
 		if err != nil {
 			return nil, notXMLError{}
 		}
-		if element, ok := token.(xml.StartElement); ok {
-			return p.parseElement(element), nil
+		switch token := token.(type) {
+		case xml.StartElement:
+			return p.parseElement(token), nil
+		case xml.CharData:
+			if !sawMarkup && !isWhiteSpace(token) {
+				return nil, notXMLError{}
+			}
+			requireWhiteSpace(token)
+		default:
+			sawMarkup = true
 		}
 	}
 }
@@ -68,6 +77,31 @@ func (p *xmlParser) nextToken() xml.Token {
 		panic(err)
 	}
 	return token
+}
+
+// nextTag returns the next start or end tag. Like CoreFoundation, it lets only white space, comments and
+// processing instructions stand between tags.
+func (p *xmlParser) nextTag() xml.Token {
+	for {
+		switch token := p.nextToken().(type) {
+		case xml.StartElement, xml.EndElement:
+			return token
+		case xml.CharData:
+			requireWhiteSpace(token)
+		case xml.Directive:
+			panic(errors.New("unexpected directive inside an element"))
+		}
+	}
+}
+
+func isWhiteSpace(text []byte) bool {
+	return len(bytes.Trim(text, " \t\r\n")) == 0
+}
+
+func requireWhiteSpace(text []byte) {
+	if !isWhiteSpace(text) {
+		panic(errors.New("unexpected text between elements"))
+	}
 }
 
 func (p *xmlParser) text(element *xml.StartElement) string {
@@ -119,7 +153,7 @@ func (p *xmlParser) parseElement(element xml.StartElement) cfValue {
 
 func (p *xmlParser) parsePlist() cfValue {
 	for {
-		switch token := p.nextToken().(type) {
+		switch token := p.nextTag().(type) {
 		case xml.EndElement:
 			if token.Name.Local == xmlPlistTag {
 				panic(errors.New("invalid empty <plist/>"))
@@ -134,7 +168,7 @@ func (p *xmlParser) parsePlist() cfValue {
 
 func (p *xmlParser) parsePlistEnd() {
 	for {
-		switch p.nextToken().(type) {
+		switch p.nextTag().(type) {
 		case xml.EndElement:
 			return
 		case xml.StartElement:
@@ -168,7 +202,7 @@ func (p *xmlParser) parseDict() cfValue {
 	var keys []string
 	var values []cfValue
 	for {
-		switch token := p.nextToken().(type) {
+		switch token := p.nextTag().(type) {
 		case xml.EndElement:
 			if token.Name.Local == xmlDictTag {
 				if key != nil {
@@ -202,7 +236,7 @@ func (p *xmlParser) parseDict() cfValue {
 func (p *xmlParser) parseArray() *cfArray {
 	var values []cfValue
 	for {
-		switch token := p.nextToken().(type) {
+		switch token := p.nextTag().(type) {
 		case xml.EndElement:
 			if token.Name.Local == xmlArrayTag {
 				return &cfArray{values}
