@@ -344,6 +344,68 @@ func TestUnexportedEmbeddedStruct(t *testing.T) {
 	}
 }
 
+type conflictLeft struct{ Name, Left string }
+
+type conflictRight struct{ Name, Right string }
+
+type conflictTagged struct {
+	Label string `plist:"Name"`
+}
+
+type conflictDeep struct{ conflictTagged }
+
+func TestEmbeddedFieldConflicts(t *testing.T) {
+	type untagged struct {
+		conflictLeft
+		conflictRight
+	}
+	type taggedLast struct {
+		conflictLeft
+		conflictTagged
+	}
+	type taggedFirst struct {
+		conflictTagged
+		conflictLeft
+	}
+	type shallower struct {
+		conflictLeft
+		conflictRight
+		Name string
+	}
+	type deeper struct {
+		conflictLeft
+		conflictRight
+		conflictDeep
+	}
+	left, right, tagged := conflictLeft{"l", "l"}, conflictRight{"r", "r"}, conflictTagged{"t"}
+	tests := []struct {
+		value   any
+		encoded map[string]string
+		decoded any
+	}{
+		{untagged{left, right}, map[string]string{"Left": "l", "Right": "r"}, untagged{conflictLeft{Left: "x"}, conflictRight{Right: "x"}}},
+		{taggedLast{left, tagged}, map[string]string{"Name": "t", "Left": "l"}, taggedLast{conflictLeft{Left: "x"}, conflictTagged{"x"}}},
+		{taggedFirst{tagged, left}, map[string]string{"Name": "t", "Left": "l"}, taggedFirst{conflictTagged{"x"}, conflictLeft{Left: "x"}}},
+		{shallower{left, right, "s"}, map[string]string{"Name": "s", "Left": "l", "Right": "r"}, shallower{conflictLeft{Left: "x"}, conflictRight{Right: "x"}, "x"}},
+		{deeper{left, right, conflictDeep{tagged}}, map[string]string{"Left": "l", "Right": "r"}, deeper{conflictLeft{Left: "x"}, conflictRight{Right: "x"}, conflictDeep{}}},
+	}
+	for _, tc := range tests {
+		var encoded map[string]string
+		marshalThenUnmarshal(t, tc.value, FormatXML, &encoded)
+		if !reflect.DeepEqual(encoded, tc.encoded) {
+			t.Errorf("%T encoded as %v, want %v", tc.value, encoded, tc.encoded)
+		}
+
+		decoded := reflect.New(reflect.TypeOf(tc.value))
+		if err := Unmarshal([]byte(`{Name = x; Left = x; Right = x;}`), decoded.Interface()); err != nil {
+			t.Fatal(err)
+		}
+		if got := decoded.Elem().Interface(); got != tc.decoded {
+			t.Errorf("%T decoded as %+v, want %+v", tc.value, got, tc.decoded)
+		}
+	}
+}
+
 type namedByte uint8
 
 func TestMarshalNamedByteElements(t *testing.T) {

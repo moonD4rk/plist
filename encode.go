@@ -117,6 +117,9 @@ func (e *Encoder) Encode(v any) (err error) {
 // as if they were fields of the outer struct, also when the embedded type is unexported. A nil embedded
 // pointer adds no fields. A key in the tag of an embedded struct field is ignored.
 //
+// Of several fields with the same key, only the one embedded least deeply is encoded. If several share
+// that depth, the one whose tag gives the key is encoded if it is the only such field, and none otherwise.
+//
 // Pointer values encode as the value pointed to.
 //
 // Channel, complex, function and unsafe.Pointer values cannot be encoded, and neither can a value held in an
