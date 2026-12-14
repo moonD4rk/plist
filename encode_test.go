@@ -165,56 +165,23 @@ func TestFormatString(t *testing.T) {
 	}
 }
 
-// TestAstralRuneMarshal pins the full contract for a string with an astral-plane
-// rune (>= U+10000, e.g. an emoji): no generator may crash. XML and Binary
-// round-trip it faithfully, but OpenStep/GNUStep do NOT — that old text format
-// encodes UTF-16 code units (an astral rune is a surrogate pair of two 4-digit
-// \U escapes) and this package's text parser reads only 4 hex digits, so the
-// rune is lossy there. If the OpenStep/GNUStep assertions below ever start
-// failing because the value now round-trips, someone implemented surrogate
-// pairs — update this test to assert faithful round-trip instead.
 func TestAstralRuneMarshal(t *testing.T) {
 	const value = "grin \U0001F600 end"
-
-	// XML and Binary are faithful.
-	for _, f := range []Format{FormatXML, FormatBinary} {
-		f := f
-		t.Run(f.String(), func(t *testing.T) {
-			b, err := Marshal(map[string]string{"e": value}, f)
-			if err != nil {
-				t.Fatalf("Marshal(%s): %v", f.String(), err)
-			}
-			var out map[string]string
-			if err := Unmarshal(b, &out); err != nil {
-				t.Fatalf("Unmarshal(%s): %v", f.String(), err)
-			}
-			if out["e"] != value {
-				t.Fatalf("%s round-trip mismatch: got %q want %q", f.String(), out["e"], value)
-			}
-		})
+	for _, f := range allFormats {
+		b, err := Marshal(map[string]string{"e": value}, f)
+		if err != nil {
+			t.Fatalf("Marshal(%s): %v", f, err)
+		}
+		var out map[string]string
+		if err := Unmarshal(b, &out); err != nil || out["e"] != value {
+			t.Errorf("%s: decoded %q with error %v, want %q", f, out["e"], err, value)
+		}
 	}
 
-	// OpenStep/GNUStep must not panic, but astral runes are knowingly lossy.
 	for _, f := range []Format{FormatOpenStep, FormatGNUstep} {
-		f := f
-		t.Run(f.String(), func(t *testing.T) {
-			defer func() {
-				if r := recover(); r != nil {
-					t.Fatalf("Marshal(%s) panicked on astral rune: %v", f.String(), r)
-				}
-			}()
-			b, err := Marshal(map[string]string{"e": value}, f)
-			if err != nil {
-				t.Fatalf("Marshal(%s): %v", f.String(), err)
-			}
-			var out map[string]string
-			if err := Unmarshal(b, &out); err != nil {
-				t.Fatalf("Unmarshal(%s): %v", f.String(), err)
-			}
-			if out["e"] == value {
-				t.Fatalf("%s now round-trips astral runes faithfully — update this test to assert it", f.String())
-			}
-			t.Logf("%s astral round-trip is lossy (documented limitation): %q -> %q", f.String(), value, out["e"])
-		})
+		data, err := Marshal(value, f)
+		if want := `"grin \Ud83d\Ude00 end"`; err != nil || string(data) != want {
+			t.Errorf("%s: encoded %s with error %v, want %s", f, data, err, want)
+		}
 	}
 }

@@ -84,7 +84,8 @@ func (e *Encoder) Encode(v any) (err error) {
 // Strings, integers of varying size, floats and booleans are encoded as the property list type of the same kind.
 // The OpenStep format has only strings and stores them all as such.
 // Strings bearing non-ASCII runes will be encoded differently depending upon the property list format:
-// UTF-8 for XML property lists and UTF-16 for binary property lists.
+// UTF-8 for XML property lists and UTF-16 for binary property lists. OpenStep and GNUstep write a rune
+// above U+FFFF as two \U escapes, one for each half of its UTF-16 surrogate pair.
 // The XML format replaces characters that XML cannot represent with U+FFFD.
 //
 // time.Time values are encoded as dates and UID values as UIDs.

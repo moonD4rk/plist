@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 )
 
 // openstepQuoted holds every byte but the letters, the digits, '$' and '/', which OpenStep text leaves unquoted.
@@ -71,15 +72,14 @@ func (w *textWriter) quote(s string) string {
 	needsQuotes := strings.HasPrefix(s, "//") || strings.HasPrefix(s, "/*")
 	for _, r := range s {
 		switch {
+		case r > 0xFFFF:
+			needsQuotes = true
+			high, low := utf16.EncodeRune(r)
+			writeUnicodeEscape(&b, high)
+			writeUnicodeEscape(&b, low)
 		case r > 0xFF:
 			needsQuotes = true
-			// Runes above U+FFFF get more than four digits, which the text parser does not read back.
-			b.WriteString(`\U`)
-			digits := strconv.FormatInt(int64(r), 16)
-			for i := len(digits); i < 4; i++ {
-				b.WriteByte('0')
-			}
-			b.WriteString(digits)
+			writeUnicodeEscape(&b, r)
 		case r > 0x7F:
 			needsQuotes = true
 			// Always three octal digits for U+0080 to U+00FF.
@@ -113,6 +113,16 @@ func (w *textWriter) quote(s string) string {
 		return `"` + b.String() + `"`
 	}
 	return b.String()
+}
+
+// A \U escape has four hex digits and names a UTF-16 code unit.
+func writeUnicodeEscape(b *strings.Builder, unit rune) {
+	b.WriteString(`\U`)
+	digits := strconv.FormatInt(int64(unit), 16)
+	for i := len(digits); i < 4; i++ {
+		b.WriteByte('0')
+	}
+	b.WriteString(digits)
 }
 
 func (w *textWriter) writeIndent() {
