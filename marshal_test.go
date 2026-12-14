@@ -2,6 +2,7 @@ package plist
 
 import (
 	"encoding"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ func TestInvalidMarshal(t *testing.T) {
 		{"Nil", nil},
 		{"Map with integer keys", map[int]string{1: "hi"}},
 		{"Channel", make(chan int)},
+		{"Value in an interface with methods", struct{ S fmt.Stringer }{S: FormatXML}},
 	}
 
 	for _, v := range tests {
@@ -231,6 +233,21 @@ func TestMarshalNilPointerReceiverIsNotCalled(t *testing.T) {
 		M Marshaler
 		N string
 	}{M: (*Cat)(nil), N: "n"}
+	for _, format := range allFormats {
+		var got map[string]string
+		marshalThenUnmarshal(t, value, format, &got)
+		if want := map[string]string{"N": "n"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: decoded %#v, want %#v", format, got, want)
+		}
+	}
+}
+
+func TestMarshalNilPointerInInterfaceWithMethods(t *testing.T) {
+	value := struct {
+		S fmt.Stringer
+		E error
+		N string
+	}{S: (*Format)(nil), E: (*SyntaxError)(nil), N: "n"}
 	for _, format := range allFormats {
 		var got map[string]string
 		marshalThenUnmarshal(t, value, format, &got)
