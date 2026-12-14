@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-type generator interface {
-	generateDocument(cfValue)
+type documentWriter interface {
+	writeDocument(cfValue)
 	Indent(string)
 }
 
@@ -47,19 +47,19 @@ func (e *Encoder) Encode(v any) (err error) {
 		panic(errors.New("plist: no root element to encode"))
 	}
 
-	var g generator
+	var g documentWriter
 	switch e.format {
 	case XMLFormat:
-		g = newXMLPlistGenerator(e.writer)
+		g = newXMLWriter(e.writer)
 	case BinaryFormat, AutomaticFormat:
 		g = newBinaryWriter(e.writer)
 	case OpenStepFormat, GNUStepFormat:
-		g = newTextPlistGenerator(e.writer, e.format)
+		g = newTextWriter(e.writer, e.format)
 	default:
 		panic(fmt.Errorf("plist: invalid encoding format %d", e.format))
 	}
 	g.Indent(e.indent)
-	g.generateDocument(root)
+	g.writeDocument(root)
 	return err
 }
 

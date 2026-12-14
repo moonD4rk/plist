@@ -8,28 +8,28 @@ import (
 	"time"
 )
 
-type textPlistGenerator struct {
-	writer io.Writer
+type textWriter struct {
+	out    io.Writer
 	format int
 
-	quotableTable *characterSet
+	quoted *byteSet
 
 	indent string
 	depth  int
 
-	dictKvDelimiter, dictEntryDelimiter, arrayDelimiter []byte
+	keyValueSep, entrySep, elementSep []byte
 }
 
 var (
-	textPlistTimeLayout = "2006-01-02 15:04:05 -0700"
-	padding             = "0000"
+	textDateLayout = "2006-01-02 15:04:05 -0700"
+	padding        = "0000"
 )
 
-func (p *textPlistGenerator) generateDocument(pval cfValue) {
-	p.writePlistValue(pval)
+func (w *textWriter) writeDocument(pval cfValue) {
+	w.writeValue(pval)
 }
 
-func (p *textPlistGenerator) plistQuotedString(str string) string {
+func (w *textWriter) quote(str string) string {
 	if str == "" {
 		return `""`
 	}
@@ -62,7 +62,7 @@ func (p *textPlistGenerator) plistQuotedString(str string) string {
 			b.WriteString(us)
 		default:
 			c := uint8(r)
-			if p.quotableTable.ContainsByte(c) {
+			if w.quoted.containsByte(c) {
 				quot = true
 			}
 
@@ -92,27 +92,27 @@ func (p *textPlistGenerator) plistQuotedString(str string) string {
 	return b.String()
 }
 
-func (p *textPlistGenerator) deltaIndent(depthDelta int) {
+func (w *textWriter) deltaIndent(depthDelta int) {
 	if depthDelta < 0 {
-		p.depth--
+		w.depth--
 	} else if depthDelta > 0 {
-		p.depth++
+		w.depth++
 	}
 }
 
-func (p *textPlistGenerator) writeIndent() {
-	if len(p.indent) == 0 {
+func (w *textWriter) writeIndent() {
+	if len(w.indent) == 0 {
 		return
 	}
-	if len(p.indent) > 0 {
-		p.writer.Write([]byte("\n"))
-		for i := 0; i < p.depth; i++ {
-			io.WriteString(p.writer, p.indent)
+	if len(w.indent) > 0 {
+		w.out.Write([]byte("\n"))
+		for i := 0; i < w.depth; i++ {
+			io.WriteString(w.out, w.indent)
 		}
 	}
 }
 
-func (p *textPlistGenerator) writePlistValue(pval cfValue) {
+func (w *textWriter) writeValue(pval cfValue) {
 	if pval == nil {
 		return
 	}
@@ -120,67 +120,67 @@ func (p *textPlistGenerator) writePlistValue(pval cfValue) {
 	switch pval := pval.(type) {
 	case *cfDict:
 		pval.sort()
-		p.writer.Write([]byte(`{`))
-		p.deltaIndent(1)
+		w.out.Write([]byte(`{`))
+		w.deltaIndent(1)
 		for i, k := range pval.keys {
-			p.writeIndent()
-			io.WriteString(p.writer, p.plistQuotedString(k))
-			p.writer.Write(p.dictKvDelimiter)
-			p.writePlistValue(pval.values[i])
-			p.writer.Write(p.dictEntryDelimiter)
+			w.writeIndent()
+			io.WriteString(w.out, w.quote(k))
+			w.out.Write(w.keyValueSep)
+			w.writeValue(pval.values[i])
+			w.out.Write(w.entrySep)
 		}
-		p.deltaIndent(-1)
-		p.writeIndent()
-		p.writer.Write([]byte(`}`))
+		w.deltaIndent(-1)
+		w.writeIndent()
+		w.out.Write([]byte(`}`))
 	case *cfArray:
-		p.writer.Write([]byte(`(`))
-		p.deltaIndent(1)
+		w.out.Write([]byte(`(`))
+		w.deltaIndent(1)
 		for _, v := range pval.values {
-			p.writeIndent()
-			p.writePlistValue(v)
-			p.writer.Write(p.arrayDelimiter)
+			w.writeIndent()
+			w.writeValue(v)
+			w.out.Write(w.elementSep)
 		}
-		p.deltaIndent(-1)
-		p.writeIndent()
-		p.writer.Write([]byte(`)`))
+		w.deltaIndent(-1)
+		w.writeIndent()
+		w.out.Write([]byte(`)`))
 	case cfString:
-		io.WriteString(p.writer, p.plistQuotedString(string(pval)))
+		io.WriteString(w.out, w.quote(string(pval)))
 	case *cfInteger:
-		if p.format == GNUStepFormat {
-			p.writer.Write([]byte(`<*I`))
+		if w.format == GNUStepFormat {
+			w.out.Write([]byte(`<*I`))
 		}
 		if pval.signed {
-			io.WriteString(p.writer, strconv.FormatInt(int64(pval.value), 10))
+			io.WriteString(w.out, strconv.FormatInt(int64(pval.value), 10))
 		} else {
-			io.WriteString(p.writer, strconv.FormatUint(pval.value, 10))
+			io.WriteString(w.out, strconv.FormatUint(pval.value, 10))
 		}
-		if p.format == GNUStepFormat {
-			p.writer.Write([]byte(`>`))
+		if w.format == GNUStepFormat {
+			w.out.Write([]byte(`>`))
 		}
 	case *cfReal:
 		// GNUstep does not differentiate between 32/64-bit floats.
 		num := strconv.FormatFloat(pval.value, 'g', -1, 64)
 		switch {
-		case p.format == GNUStepFormat:
-			io.WriteString(p.writer, `<*R`+num+`>`)
+		case w.format == GNUStepFormat:
+			io.WriteString(w.out, `<*R`+num+`>`)
 		case strings.Contains(num, "+"):
 			// CoreFoundation does not read + in an unquoted string.
-			io.WriteString(p.writer, `"`+num+`"`)
+			io.WriteString(w.out, `"`+num+`"`)
 		default:
-			io.WriteString(p.writer, num)
+			io.WriteString(w.out, num)
 		}
 	case cfBool:
-		if p.format == GNUStepFormat {
+		if w.format == GNUStepFormat {
 			if pval {
-				p.writer.Write([]byte(`<*BY>`))
+				w.out.Write([]byte(`<*BY>`))
 			} else {
-				p.writer.Write([]byte(`<*BN>`))
+				w.out.Write([]byte(`<*BN>`))
 			}
 		} else {
 			if pval {
-				p.writer.Write([]byte(`1`))
+				w.out.Write([]byte(`1`))
 			} else {
-				p.writer.Write([]byte(`0`))
+				w.out.Write([]byte(`0`))
 			}
 		}
 	case cfData:
@@ -189,7 +189,7 @@ func (p *textPlistGenerator) writePlistValue(pval cfValue) {
 		asc := 9
 		hexencoded[8] = ' '
 
-		p.writer.Write([]byte(`<`))
+		w.out.Write([]byte(`<`))
 		b := []byte(pval)
 		for i := 0; i < len(b); i += 4 {
 			l = i + 4
@@ -202,50 +202,50 @@ func (p *textPlistGenerator) writePlistValue(pval cfValue) {
 			// Fill the buffer (only up to 8 characters, to preserve the space we implicitly include
 			// at the end of every encode)
 			hex.Encode(hexencoded[:8], b[i:l])
-			p.writer.Write(hexencoded[:asc])
+			w.out.Write(hexencoded[:asc])
 		}
-		p.writer.Write([]byte(`>`))
+		w.out.Write([]byte(`>`))
 	case cfDate:
-		if p.format == GNUStepFormat {
-			p.writer.Write([]byte(`<*D`))
-			io.WriteString(p.writer, time.Time(pval).In(time.UTC).Format(textPlistTimeLayout))
-			p.writer.Write([]byte(`>`))
+		if w.format == GNUStepFormat {
+			w.out.Write([]byte(`<*D`))
+			io.WriteString(w.out, time.Time(pval).In(time.UTC).Format(textDateLayout))
+			w.out.Write([]byte(`>`))
 		} else {
-			io.WriteString(p.writer, p.plistQuotedString(time.Time(pval).In(time.UTC).Format(textPlistTimeLayout)))
+			io.WriteString(w.out, w.quote(time.Time(pval).In(time.UTC).Format(textDateLayout)))
 		}
 	case cfUID:
-		p.writePlistValue(pval.toDict())
+		w.writeValue(pval.toDict())
 	}
 }
 
-func (p *textPlistGenerator) Indent(i string) {
-	p.indent = i
+func (w *textWriter) Indent(i string) {
+	w.indent = i
 	if i == "" {
-		p.dictKvDelimiter = []byte(`=`)
+		w.keyValueSep = []byte(`=`)
 	} else {
 		// For pretty-printing
-		p.dictKvDelimiter = []byte(` = `)
+		w.keyValueSep = []byte(` = `)
 	}
 }
 
-func newTextPlistGenerator(w io.Writer, format int) *textPlistGenerator {
-	table := &osQuotable
+func newTextWriter(w io.Writer, format int) *textWriter {
+	table := &openstepQuoted
 	if format == GNUStepFormat {
-		table = &gsQuotable
+		table = &gnustepQuoted
 	}
-	return &textPlistGenerator{
-		writer:             mustWriter{w},
-		format:             format,
-		quotableTable:      table,
-		dictKvDelimiter:    []byte(`=`),
-		arrayDelimiter:     []byte(`,`),
-		dictEntryDelimiter: []byte(`;`),
+	return &textWriter{
+		out:         mustWriter{w},
+		format:      format,
+		quoted:      table,
+		keyValueSep: []byte(`=`),
+		elementSep:  []byte(`,`),
+		entrySep:    []byte(`;`),
 	}
 }
 
 // 7f instead of 3f in the top line: CFOldStylePlist.c says . is valid, but they quote it.
 // ef instead of 6f in the top line: ' will be quoted
-var osQuotable = characterSet{
+var openstepQuoted = byteSet{
 	0xfc007fefffffffff,
 	0xf8000001f8000001,
 	0xffffffffffffffff,

@@ -38,7 +38,7 @@ func TestVariousIllegalXMLPlists(t *testing.T) {
 	for i, tc := range InvalidXMLPlists {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.Name), func(t *testing.T) {
 			buf := bytes.NewReader([]byte(tc.Data))
-			d := newXMLPlistParser(buf)
+			d := newXMLParser(buf)
 			_, err := d.parseDocument()
 			if err == nil {
 				t.Errorf("expected error for invalid plist %q, got nil", tc.Data)

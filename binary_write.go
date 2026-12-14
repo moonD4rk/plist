@@ -139,7 +139,7 @@ func (w *binaryWriter) flatten(value cfValue) {
 	}
 }
 
-func (w *binaryWriter) generateDocument(root cfValue) {
+func (w *binaryWriter) writeDocument(root cfValue) {
 	w.objects = make([]cfValue, 0, 16)
 	w.strings = make(map[string]uint64)
 	w.data = make(map[string]uint64)

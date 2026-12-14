@@ -15,12 +15,12 @@ func (u *unsupportedTypeError) Error() string {
 	return "plist: can't marshal value of type " + u.typ.String()
 }
 
-type invalidPlistError struct {
+type notXMLError struct {
 	format string
 	err    error
 }
 
-func (e invalidPlistError) Error() string {
+func (e notXMLError) Error() string {
 	s := "plist: invalid " + e.format + " property list"
 	if e.err != nil {
 		s += ": " + e.err.Error()

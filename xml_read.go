@@ -11,15 +11,15 @@ import (
 	"time"
 )
 
-type xmlPlistParser struct {
+type xmlParser struct {
 	reader             io.Reader
-	xmlDecoder         *xml.Decoder
+	decoder            *xml.Decoder
 	whitespaceReplacer *strings.Replacer
 	ntags              int
 	depth              int // runzero patch: current container-nesting depth
 }
 
-func (p *xmlPlistParser) parseDocument() (pval cfValue, parseError error) {
+func (p *xmlParser) parseDocument() (pval cfValue, parseError error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(runtime.Error); ok {
@@ -31,7 +31,7 @@ func (p *xmlPlistParser) parseDocument() (pval cfValue, parseError error) {
 				panic(r)
 			}
 
-			if _, ok = r.(invalidPlistError); ok {
+			if _, ok = r.(notXMLError); ok {
 				parseError = err
 			} else {
 				// Wrap all non-invalid-plist errors.
@@ -40,24 +40,24 @@ func (p *xmlPlistParser) parseDocument() (pval cfValue, parseError error) {
 		}
 	}()
 	for {
-		if token, err := p.xmlDecoder.Token(); err == nil {
+		if token, err := p.decoder.Token(); err == nil {
 			if element, ok := token.(xml.StartElement); ok {
-				pval = p.parseXMLElement(element)
+				pval = p.parseElement(element)
 				if p.ntags == 0 {
-					panic(invalidPlistError{"XML", errors.New("no elements encountered")})
+					panic(notXMLError{"XML", errors.New("no elements encountered")})
 				}
 				return pval, parseError
 			}
 		} else {
 			// The first XML parse turned out to be invalid:
 			// we do not have an XML property list.
-			panic(invalidPlistError{"XML", err})
+			panic(notXMLError{"XML", err})
 		}
 	}
 }
 
 //nolint:funlen // XML plist grammar is a centralized switch for readability.
-func (p *xmlPlistParser) parseXMLElement(element xml.StartElement) cfValue {
+func (p *xmlParser) parseElement(element xml.StartElement) cfValue {
 	// runzero patch: bound recursion depth so a deeply nested plist
 	// cannot overflow the goroutine stack (an unrecoverable fatal error).
 	p.depth++
@@ -74,7 +74,7 @@ func (p *xmlPlistParser) parseXMLElement(element xml.StartElement) cfValue {
 	case "plist":
 		p.ntags++
 		for {
-			token, err := p.xmlDecoder.Token()
+			token, err := p.decoder.Token()
 			if err != nil {
 				panic(err)
 			}
@@ -84,13 +84,13 @@ func (p *xmlPlistParser) parseXMLElement(element xml.StartElement) cfValue {
 			}
 
 			if el, ok := token.(xml.StartElement); ok {
-				return p.parseXMLElement(el)
+				return p.parseElement(el)
 			}
 		}
 		panic(errors.New("invalid empty <plist/>"))
 	case "string":
 		p.ntags++
-		err := p.xmlDecoder.DecodeElement(&charData, &element)
+		err := p.decoder.DecodeElement(&charData, &element)
 		if err != nil {
 			panic(err)
 		}
@@ -98,7 +98,7 @@ func (p *xmlPlistParser) parseXMLElement(element xml.StartElement) cfValue {
 		return cfString(charData)
 	case "integer":
 		p.ntags++
-		err := p.xmlDecoder.DecodeElement(&charData, &element)
+		err := p.decoder.DecodeElement(&charData, &element)
 		if err != nil {
 			panic(err)
 		}
@@ -109,17 +109,17 @@ func (p *xmlPlistParser) parseXMLElement(element xml.StartElement) cfValue {
 		}
 
 		if s[0] == '-' {
-			s, base := unsignedGetBase(s[1:])
+			s, base := hexOrDecimal(s[1:])
 			n := mustParseInt("-"+s, base, 64)
 			return &cfInteger{signed: true, value: uint64(n)}
 		}
 
-		s, base := unsignedGetBase(s)
+		s, base := hexOrDecimal(s)
 		n := mustParseUint(s, base, 64)
 		return &cfInteger{signed: false, value: n}
 	case "real":
 		p.ntags++
-		err := p.xmlDecoder.DecodeElement(&charData, &element)
+		err := p.decoder.DecodeElement(&charData, &element)
 		if err != nil {
 			panic(err)
 		}
@@ -128,13 +128,13 @@ func (p *xmlPlistParser) parseXMLElement(element xml.StartElement) cfValue {
 		return &cfReal{value: n}
 	case "true", "false":
 		p.ntags++
-		p.xmlDecoder.Skip()
+		p.decoder.Skip()
 
 		b := element.Name.Local == "true"
 		return cfBool(b)
 	case "date":
 		p.ntags++
-		err := p.xmlDecoder.DecodeElement(&charData, &element)
+		err := p.decoder.DecodeElement(&charData, &element)
 		if err != nil {
 			panic(err)
 		}
@@ -147,7 +147,7 @@ func (p *xmlPlistParser) parseXMLElement(element xml.StartElement) cfValue {
 		return cfDate(t)
 	case "data":
 		p.ntags++
-		err := p.xmlDecoder.DecodeElement(&charData, &element)
+		err := p.decoder.DecodeElement(&charData, &element)
 		if err != nil {
 			panic(err)
 		}
@@ -168,7 +168,7 @@ func (p *xmlPlistParser) parseXMLElement(element xml.StartElement) cfValue {
 		var keys []string
 		var values []cfValue
 		for {
-			token, err := p.xmlDecoder.Token()
+			token, err := p.decoder.Token()
 			if err != nil {
 				panic(err)
 			}
@@ -183,14 +183,14 @@ func (p *xmlPlistParser) parseXMLElement(element xml.StartElement) cfValue {
 			if el, ok := token.(xml.StartElement); ok {
 				if el.Name.Local == "key" {
 					var k string
-					p.xmlDecoder.DecodeElement(&k, &el)
+					p.decoder.DecodeElement(&k, &el)
 					key = &k
 				} else {
 					if key == nil {
 						panic(errors.New("missing key in dictionary"))
 					}
 					keys = append(keys, *key)
-					values = append(values, p.parseXMLElement(el))
+					values = append(values, p.parseElement(el))
 					key = nil
 				}
 			}
@@ -202,7 +202,7 @@ func (p *xmlPlistParser) parseXMLElement(element xml.StartElement) cfValue {
 		p.ntags++
 		var values []cfValue
 		for {
-			token, err := p.xmlDecoder.Token()
+			token, err := p.decoder.Token()
 			if err != nil {
 				panic(err)
 			}
@@ -212,7 +212,7 @@ func (p *xmlPlistParser) parseXMLElement(element xml.StartElement) cfValue {
 			}
 
 			if el, ok := token.(xml.StartElement); ok {
-				values = append(values, p.parseXMLElement(el))
+				values = append(values, p.parseElement(el))
 			}
 		}
 		return &cfArray{values}
@@ -220,16 +220,16 @@ func (p *xmlPlistParser) parseXMLElement(element xml.StartElement) cfValue {
 	err := fmt.Errorf("encountered unknown element %s", element.Name.Local)
 	if p.ntags == 0 {
 		// If our first XML tag is invalid, it might be an openstep data element, ala <abab> or <0101>
-		panic(invalidPlistError{"XML", err})
+		panic(notXMLError{"XML", err})
 	}
 	panic(err)
 }
 
-func newXMLPlistParser(r io.Reader) *xmlPlistParser {
-	return &xmlPlistParser{r, xml.NewDecoder(r), strings.NewReplacer("\t", "", "\n", "", " ", "", "\r", ""), 0, 0}
+func newXMLParser(r io.Reader) *xmlParser {
+	return &xmlParser{r, xml.NewDecoder(r), strings.NewReplacer("\t", "", "\n", "", " ", "", "\r", ""), 0, 0}
 }
 
-func unsignedGetBase(s string) (string, int) {
+func hexOrDecimal(s string) (string, int) {
 	if len(s) > 1 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') {
 		return s[2:], 16
 	}

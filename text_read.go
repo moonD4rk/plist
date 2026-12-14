@@ -18,7 +18,7 @@ import (
 	"unicode/utf8"
 )
 
-type textPlistParser struct {
+type textParser struct {
 	reader io.Reader
 	format int
 
@@ -29,7 +29,7 @@ type textPlistParser struct {
 	depth int // runzero patch: current container-nesting depth
 }
 
-func convertU16(buffer []byte, bo binary.ByteOrder) (string, error) {
+func decodeUTF16(buffer []byte, bo binary.ByteOrder) (string, error) {
 	if len(buffer)%2 != 0 {
 		return "", errors.New("truncated utf16")
 	}
@@ -41,7 +41,7 @@ func convertU16(buffer []byte, bo binary.ByteOrder) (string, error) {
 	return string(utf16.Decode(tmp)), nil
 }
 
-func guessEncodingAndConvert(buffer []byte) (string, error) {
+func decodeTextInput(buffer []byte) (string, error) {
 	if len(buffer) >= 3 && buffer[0] == 0xEF && buffer[1] == 0xBB && buffer[2] == 0xBF {
 		// UTF-8 BOM
 		return zeroCopy8BitString(buffer, 3, len(buffer)-3), nil
@@ -51,15 +51,15 @@ func guessEncodingAndConvert(buffer []byte) (string, error) {
 		switch {
 		// stream is big-endian (BOM is FE FF or head is 00 XX)
 		case (buffer[0] == 0xFE && buffer[1] == 0xFF):
-			return convertU16(buffer[2:], binary.BigEndian)
+			return decodeUTF16(buffer[2:], binary.BigEndian)
 		case (buffer[0] == 0 && buffer[1] != 0):
-			return convertU16(buffer, binary.BigEndian)
+			return decodeUTF16(buffer, binary.BigEndian)
 
 		// stream is little-endian (BOM is FF FE or head is XX 00)
 		case (buffer[0] == 0xFF && buffer[1] == 0xFE):
-			return convertU16(buffer[2:], binary.LittleEndian)
+			return decodeUTF16(buffer[2:], binary.LittleEndian)
 		case (buffer[0] != 0 && buffer[1] == 0):
-			return convertU16(buffer, binary.LittleEndian)
+			return decodeUTF16(buffer, binary.LittleEndian)
 		}
 	}
 
@@ -67,7 +67,7 @@ func guessEncodingAndConvert(buffer []byte) (string, error) {
 	return zeroCopy8BitString(buffer, 0, len(buffer)), nil
 }
 
-func (p *textPlistParser) parseDocument() (pval cfValue, parseError error) {
+func (p *textParser) parseDocument() (pval cfValue, parseError error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(runtime.Error); ok {
@@ -86,24 +86,24 @@ func (p *textPlistParser) parseDocument() (pval cfValue, parseError error) {
 		panic(err)
 	}
 
-	p.input, err = guessEncodingAndConvert(buffer)
+	p.input, err = decodeTextInput(buffer)
 	if err != nil {
 		panic(err)
 	}
 
-	val := p.parsePlistValue()
+	val := p.parseValue()
 
 	p.skipWhitespaceAndComments()
 	if p.peek() != eof {
 		if _, ok := val.(cfString); !ok {
-			p.error("garbage after end of document")
+			p.failf("garbage after end of document")
 		}
 
 		// Try parsing as .strings.
 		// See -[NSDictionary propertyListFromStringsFileFormat:].
 		p.start = 0
 		p.pos = 0
-		val = p.parseDictionary(true)
+		val = p.parseDict(true)
 	}
 
 	pval = val
@@ -112,13 +112,13 @@ func (p *textPlistParser) parseDocument() (pval cfValue, parseError error) {
 
 const eof rune = -1
 
-func (p *textPlistParser) error(e string, args ...any) {
+func (p *textParser) failf(e string, args ...any) {
 	line := strings.Count(p.input[:p.pos], "\n")
 	char := p.pos - strings.LastIndex(p.input[:p.pos], "\n") - 1
 	panic(fmt.Errorf("%s at line %d character %d", fmt.Sprintf(e, args...), line, char))
 }
 
-func (p *textPlistParser) next() rune {
+func (p *textParser) next() rune {
 	if p.pos >= len(p.input) {
 		p.width = 0
 		return eof
@@ -129,31 +129,31 @@ func (p *textPlistParser) next() rune {
 	return r
 }
 
-func (p *textPlistParser) backup() {
+func (p *textParser) backup() {
 	p.pos -= p.width
 }
 
-func (p *textPlistParser) peek() rune {
+func (p *textParser) peek() rune {
 	r := p.next()
 	p.backup()
 	return r
 }
 
-func (p *textPlistParser) emit() string {
+func (p *textParser) emit() string {
 	s := p.input[p.start:p.pos]
 	p.start = p.pos
 	return s
 }
 
-func (p *textPlistParser) ignore() {
+func (p *textParser) ignore() {
 	p.start = p.pos
 }
 
-func (p *textPlistParser) empty() bool {
+func (p *textParser) empty() bool {
 	return p.start == p.pos
 }
 
-func (p *textPlistParser) scanUntil(ch rune) {
+func (p *textParser) scanUntil(ch rune) {
 	if x := strings.IndexRune(p.input[p.pos:], ch); x >= 0 {
 		p.pos += x
 		return
@@ -161,7 +161,7 @@ func (p *textPlistParser) scanUntil(ch rune) {
 	p.pos = len(p.input)
 }
 
-func (p *textPlistParser) scanUntilAny(chs string) {
+func (p *textParser) scanUntilAny(chs string) {
 	if x := strings.IndexAny(p.input[p.pos:], chs); x >= 0 {
 		p.pos += x
 		return
@@ -169,36 +169,36 @@ func (p *textPlistParser) scanUntilAny(chs string) {
 	p.pos = len(p.input)
 }
 
-func (p *textPlistParser) scanCharactersInSet(ch *characterSet) {
-	for ch.Contains(p.next()) {
+func (p *textParser) scanWhileIn(ch *byteSet) {
+	for ch.contains(p.next()) {
 	}
 	p.backup()
 }
 
-func (p *textPlistParser) scanCharactersNotInSet(ch *characterSet) {
+func (p *textParser) scanUntilIn(ch *byteSet) {
 	var r rune
 	for {
 		r = p.next()
-		if r == eof || ch.Contains(r) {
+		if r == eof || ch.contains(r) {
 			break
 		}
 	}
 	p.backup()
 }
 
-func (p *textPlistParser) skipWhitespaceAndComments() {
+func (p *textParser) skipWhitespaceAndComments() {
 loop:
 	for {
-		p.scanCharactersInSet(&whitespace)
+		p.scanWhileIn(&whitespaceSet)
 		switch {
 		case strings.HasPrefix(p.input[p.pos:], "//"):
-			p.scanCharactersNotInSet(&newlineCharacterSet)
+			p.scanUntilIn(&newlineSet)
 		case strings.HasPrefix(p.input[p.pos:], "/*"):
 			if x := strings.Index(p.input[p.pos:], "*/"); x >= 0 {
 				p.pos += x + 2 // skip the */ as well
 				continue       // consume more whitespace
 			}
-			p.error("unexpected eof in block comment")
+			p.failf("unexpected eof in block comment")
 		default:
 			break loop
 		}
@@ -206,7 +206,7 @@ loop:
 	p.ignore()
 }
 
-func (p *textPlistParser) parseOctalDigits(maxDigits int) uint64 {
+func (p *textParser) parseOctalDigits(maxDigits int) uint64 {
 	var val uint64
 
 	for i := 0; i < maxDigits; i++ {
@@ -223,7 +223,7 @@ func (p *textPlistParser) parseOctalDigits(maxDigits int) uint64 {
 	return val
 }
 
-func (p *textPlistParser) parseHexDigits(maxDigits int) uint64 {
+func (p *textParser) parseHexDigits(maxDigits int) uint64 {
 	var val uint64
 
 	for i := 0; i < maxDigits; i++ {
@@ -248,7 +248,7 @@ func (p *textPlistParser) parseHexDigits(maxDigits int) uint64 {
 }
 
 // the \ has already been consumed
-func (p *textPlistParser) parseEscape() string {
+func (p *textParser) parseEscape() string {
 	var s string
 	switch p.next() {
 	case 'a':
@@ -284,7 +284,7 @@ func (p *textPlistParser) parseEscape() string {
 }
 
 // the " has already been consumed
-func (p *textPlistParser) parseQuotedString() cfString {
+func (p *textParser) parseQuotedString() cfString {
 	p.ignore() // ignore the "
 
 	slowPath := false
@@ -294,7 +294,7 @@ func (p *textPlistParser) parseQuotedString() cfString {
 		p.scanUntilAny(`"\`)
 		switch p.peek() {
 		case eof:
-			p.error("unexpected eof in quoted string")
+			p.failf("unexpected eof in quoted string")
 		case '"':
 			section := p.emit()
 			p.pos++ // skip "
@@ -313,18 +313,18 @@ func (p *textPlistParser) parseQuotedString() cfString {
 	}
 }
 
-func (p *textPlistParser) parseUnquotedString() cfString {
-	p.scanCharactersNotInSet(&gsQuotable)
+func (p *textParser) parseUnquotedString() cfString {
+	p.scanUntilIn(&gnustepQuoted)
 	s := p.emit()
 	if s == "" {
-		p.error("invalid unquoted string (found an unquoted character that should be quoted?)")
+		p.failf("invalid unquoted string (found an unquoted character that should be quoted?)")
 	}
 
 	return cfString(s)
 }
 
 // the { has already been consumed
-func (p *textPlistParser) parseDictionary(ignoreEOF bool) cfValue {
+func (p *textParser) parseDict(ignoreEOF bool) cfValue {
 	var keypv cfValue
 	var keys []string
 	var values []cfValue
@@ -335,7 +335,7 @@ outer:
 		switch p.next() {
 		case eof:
 			if !ignoreEOF {
-				p.error("unexpected eof in dictionary")
+				p.failf("unexpected eof in dictionary")
 			}
 			fallthrough
 		case '}':
@@ -361,20 +361,20 @@ outer:
 			val = keypv
 		case '=':
 			// whitespace is consumed within
-			val = p.parsePlistValue()
+			val = p.parseValue()
 
 			p.skipWhitespaceAndComments()
 
 			if p.next() != ';' {
-				p.error("missing ; in dictionary")
+				p.failf("missing ; in dictionary")
 			}
 		default:
-			p.error("missing = in dictionary")
+			p.failf("missing = in dictionary")
 		}
 
 		key, ok := keypv.(cfString)
 		if !ok {
-			p.error("dictionary key is not a string")
+			p.failf("dictionary key is not a string")
 		}
 
 		keys = append(keys, string(key))
@@ -386,7 +386,7 @@ outer:
 }
 
 // the ( has already been consumed
-func (p *textPlistParser) parseArray() *cfArray {
+func (p *textParser) parseArray() *cfArray {
 	var values []cfValue
 outer:
 	for {
@@ -394,7 +394,7 @@ outer:
 
 		switch p.next() {
 		case eof:
-			p.error("unexpected eof in array")
+			p.failf("unexpected eof in array")
 		case ')':
 			break outer // done here
 		case ',':
@@ -403,22 +403,22 @@ outer:
 			p.backup()
 		}
 
-		values = append(values, p.parsePlistValue()) // whitespace is consumed within
+		values = append(values, p.parseValue()) // whitespace is consumed within
 	}
 	return &cfArray{values}
 }
 
 // the <* have already been consumed
-func (p *textPlistParser) parseGNUStepValue() cfValue {
+func (p *textParser) parseGNUstepValue() cfValue {
 	typ := p.next()
 
 	if typ == '>' || typ == eof { // <*>, <*EOF
-		p.error("invalid GNUStep extended value")
+		p.failf("invalid GNUStep extended value")
 	}
 
 	if typ != 'I' && typ != 'R' && typ != 'B' && typ != 'D' {
 		// early out: no need to collect the value if we'll fail to understand it
-		p.error("unknown GNUStep extended value type `" + string(typ) + "'")
+		p.failf("unknown GNUStep extended value type `" + string(typ) + "'")
 	}
 
 	if p.peek() == '"' { // <*x"
@@ -429,11 +429,11 @@ func (p *textPlistParser) parseGNUStepValue() cfValue {
 	p.scanUntil('>')
 
 	if p.peek() == eof { // <*xEOF or <*x"EOF
-		p.error("unterminated GNUStep extended value")
+		p.failf("unterminated GNUStep extended value")
 	}
 
 	if p.empty() { // <*x>, <*x"">
-		p.error("empty GNUStep extended value")
+		p.failf("empty GNUStep extended value")
 	}
 
 	v := p.emit()
@@ -448,7 +448,7 @@ func (p *textPlistParser) parseGNUStepValue() cfValue {
 	switch typ {
 	case 'I':
 		if len(v) == 0 {
-			p.error("truncated GNUStep extended value")
+			p.failf("truncated GNUStep extended value")
 		}
 		if v[0] == '-' {
 			n := mustParseInt(v, 10, 64)
@@ -462,14 +462,14 @@ func (p *textPlistParser) parseGNUStepValue() cfValue {
 		return &cfReal{value: n} // TODO(DH) 32/64
 	case 'B':
 		if len(v) == 0 {
-			p.error("truncated GNUStep extended value")
+			p.failf("truncated GNUStep extended value")
 		}
 		b := v[0] == 'Y'
 		return cfBool(b)
 	case 'D':
-		t, err := time.Parse(textPlistTimeLayout, v)
+		t, err := time.Parse(textDateLayout, v)
 		if err != nil {
-			p.error(err.Error())
+			p.failf(err.Error())
 		}
 
 		return cfDate(t.In(time.UTC))
@@ -479,30 +479,30 @@ func (p *textPlistParser) parseGNUStepValue() cfValue {
 }
 
 // the <[ have already been consumed
-func (p *textPlistParser) parseGNUStepBase64() cfData {
+func (p *textParser) parseGNUstepBase64() cfData {
 	p.ignore()
 	p.scanUntil(']')
 	v := p.emit()
 
 	if p.next() != ']' {
-		p.error("invalid GNUStep base64 data (expected ']')")
+		p.failf("invalid GNUStep base64 data (expected ']')")
 	}
 
 	if p.next() != '>' {
-		p.error("invalid GNUStep base64 data (expected '>')")
+		p.failf("invalid GNUStep base64 data (expected '>')")
 	}
 
 	// Emulate NSDataBase64DecodingIgnoreUnknownCharacters
-	filtered := strings.Map(base64ValidChars.Map, v)
+	filtered := strings.Map(base64Set.filter, v)
 	data, err := base64.StdEncoding.DecodeString(filtered)
 	if err != nil {
-		p.error("invalid GNUStep base64 data: " + err.Error())
+		p.failf("invalid GNUStep base64 data: " + err.Error())
 	}
 	return cfData(data)
 }
 
 // The < has already been consumed
-func (p *textPlistParser) parseHexData() cfData {
+func (p *textParser) parseHexData() cfData {
 	buf := []byte{}
 	c := 0
 
@@ -510,10 +510,10 @@ func (p *textPlistParser) parseHexData() cfData {
 		r := p.next()
 		switch r {
 		case eof:
-			p.error("unexpected eof in data")
+			p.failf("unexpected eof in data")
 		case '>':
 			if c&1 == 1 {
-				p.error("uneven number of hex digits in data")
+				p.failf("uneven number of hex digits in data")
 			}
 			p.ignore()
 			return cfData(buf)
@@ -532,7 +532,7 @@ func (p *textPlistParser) parseHexData() cfData {
 		case r >= '0' && r <= '9':
 			nibble = byte((r - '0'))
 		default:
-			p.error("unexpected hex digit `%c'", r)
+			p.failf("unexpected hex digit `%c'", r)
 		}
 
 		if c&1 == 0 {
@@ -544,7 +544,7 @@ func (p *textPlistParser) parseHexData() cfData {
 	}
 }
 
-func (p *textPlistParser) parsePlistValue() cfValue {
+func (p *textParser) parseValue() cfValue {
 	// runzero patch: bound recursion depth. parseDictionary and
 	// parseArray recurse back into parsePlistValue once per nested value, so a
 	// deeply nested text/OpenStep plist would otherwise overflow the goroutine
@@ -565,10 +565,10 @@ func (p *textPlistParser) parsePlistValue() cfValue {
 			switch p.next() {
 			case '*':
 				p.format = GNUStepFormat
-				return p.parseGNUStepValue()
+				return p.parseGNUstepValue()
 			case '[':
 				p.format = GNUStepFormat
-				return p.parseGNUStepBase64()
+				return p.parseGNUstepBase64()
 			default:
 				p.backup()
 				return p.parseHexData()
@@ -576,7 +576,7 @@ func (p *textPlistParser) parsePlistValue() cfValue {
 		case '"':
 			return p.parseQuotedString()
 		case '{':
-			return p.parseDictionary(false)
+			return p.parseDict(false)
 		case '(':
 			return p.parseArray()
 		default:
@@ -586,48 +586,48 @@ func (p *textPlistParser) parsePlistValue() cfValue {
 	}
 }
 
-func newTextPlistParser(r io.Reader) *textPlistParser {
-	return &textPlistParser{
+func newTextParser(r io.Reader) *textParser {
+	return &textParser{
 		reader: r,
 		format: OpenStepFormat,
 	}
 }
 
-type characterSet [4]uint64
+type byteSet [4]uint64
 
-func (s *characterSet) Map(ch rune) rune {
-	if s.Contains(ch) {
+func (s *byteSet) filter(ch rune) rune {
+	if s.contains(ch) {
 		return ch
 	}
 	return -1
 }
 
-func (s *characterSet) Contains(ch rune) bool {
-	return ch >= 0 && ch <= 255 && s.ContainsByte(byte(ch))
+func (s *byteSet) contains(ch rune) bool {
+	return ch >= 0 && ch <= 255 && s.containsByte(byte(ch))
 }
 
-func (s *characterSet) ContainsByte(ch byte) bool {
+func (s *byteSet) containsByte(ch byte) bool {
 	return (s[ch/64]&(1<<(ch%64)) > 0)
 }
 
 // Bitmap of characters that must be inside a quoted string
 // when written to an old-style property list
 // Low bits represent lower characters, and each uint64 represents 64 characters.
-var gsQuotable = characterSet{
+var gnustepQuoted = byteSet{
 	0x78001385ffffffff,
 	0xa800000138000000,
 	0xffffffffffffffff,
 	0xffffffffffffffff,
 }
 
-var whitespace = characterSet{
+var whitespaceSet = byteSet{
 	0x0000000100003f00,
 	0x0000000000000000,
 	0x0000000000000000,
 	0x0000000000000000,
 }
 
-var newlineCharacterSet = characterSet{
+var newlineSet = byteSet{
 	0x0000000000002400,
 	0x0000000000000000,
 	0x0000000000000000,
@@ -636,7 +636,7 @@ var newlineCharacterSet = characterSet{
 
 // Bitmap of characters that are valid in base64-encoded strings.
 // Used to filter out non-b64 characters to emulate NSDataBase64DecodingIgnoreUnknownCharacters
-var base64ValidChars = characterSet{
+var base64Set = byteSet{
 	0x23ff880000000000,
 	0x07fffffe07fffffe,
 	0x0000000000000000,

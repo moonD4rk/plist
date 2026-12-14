@@ -65,8 +65,8 @@ func (d *Decoder) Decode(v any) (err error) {
 		}
 		d.Format = BinaryFormat
 	case XMLFormat:
-		root, err = newXMLPlistParser(d.reader).parseDocument()
-		if _, ok := err.(invalidPlistError); ok {
+		root, err = newXMLParser(d.reader).parseDocument()
+		if _, ok := err.(notXMLError); ok {
 			// Rewind: the XML parser might have exhausted the file.
 			if _, err := d.reader.Seek(0, io.SeekStart); err != nil {
 				return err
@@ -90,7 +90,7 @@ func (d *Decoder) Decode(v any) (err error) {
 }
 
 func (d *Decoder) parseTextDocument() (cfValue, error) {
-	tp := newTextPlistParser(d.reader)
+	tp := newTextParser(d.reader)
 	root, err := tp.parseDocument()
 	if err != nil {
 		return nil, err
@@ -296,7 +296,7 @@ func (d *Decoder) unmarshalCoerced(s string, dst reflect.Value) {
 		return
 	case reflect.Struct:
 		if dst.Type() == timeType {
-			t, err := time.Parse(textPlistTimeLayout, s)
+			t, err := time.Parse(textDateLayout, s)
 			if err != nil {
 				panic(err)
 			}
