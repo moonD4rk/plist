@@ -47,7 +47,7 @@ func (p *xmlParser) parseDocument() (root cfValue, parseError error) {
 			if !ok {
 				panic(r)
 			}
-			if errors.Is(err, errNotXML) {
+			if _, ok := err.(notXMLError); ok {
 				parseError = err
 			} else {
 				parseError = syntaxError{"XML", err}
@@ -58,7 +58,7 @@ func (p *xmlParser) parseDocument() (root cfValue, parseError error) {
 	for {
 		token, err := p.decoder.Token()
 		if err != nil {
-			return nil, errNotXML
+			return nil, notXMLError{}
 		}
 		if element, ok := token.(xml.StartElement); ok {
 			return p.parseElement(element), nil
@@ -85,7 +85,7 @@ func (p *xmlParser) text(element *xml.StartElement) string {
 func (p *xmlParser) parseElement(element xml.StartElement) cfValue {
 	p.depth++
 	if p.depth > maxParseDepth {
-		// Not errNotXML: the text parser would walk the same depth again.
+		// Not notXMLError: the text parser would walk the same depth again.
 		panic(errMaxDepthExceeded)
 	}
 	defer func() { p.depth-- }()
@@ -114,7 +114,7 @@ func (p *xmlParser) parseElement(element xml.StartElement) cfValue {
 
 	if p.depth == 1 {
 		// An OpenStep document can start with data that looks like an element, as in <abab>.
-		panic(errNotXML)
+		panic(notXMLError{})
 	}
 	panic(fmt.Errorf("encountered unknown element %s", element.Name.Local))
 }

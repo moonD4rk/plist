@@ -67,7 +67,7 @@ func (d *Decoder) Decode(v any) (err error) {
 		d.Format = FormatBinary
 	case FormatXML:
 		root, err = newXMLParser(d.reader).parseDocument()
-		if errors.Is(err, errNotXML) {
+		if _, ok := err.(notXMLError); ok {
 			// Rewind: the XML parser might have exhausted the file.
 			if _, err := d.reader.Seek(0, io.SeekStart); err != nil {
 				return err
