@@ -138,9 +138,7 @@ func (p *xmlParser) parsePlistEnd() {
 		case xml.EndElement:
 			return
 		case xml.StartElement:
-			if err := p.decoder.Skip(); err != nil {
-				panic(err)
-			}
+			panic(errors.New("more than one value in <plist>"))
 		}
 	}
 }
