@@ -434,10 +434,10 @@ func (p *textParser) parseArray() *cfArray {
 func (p *textParser) parseGNUstepValue() cfValue {
 	typ := p.next()
 	if typ == '>' || typ == eof {
-		p.failf("invalid GNUStep extended value")
+		p.failf("invalid GNUstep extended value")
 	}
 	if typ != 'I' && typ != 'R' && typ != 'B' && typ != 'D' {
-		p.failf("unknown GNUStep extended value type `" + string(typ) + "'")
+		p.failf("unknown GNUstep extended value type `" + string(typ) + "'")
 	}
 
 	if p.peek() == '"' {
@@ -446,10 +446,10 @@ func (p *textParser) parseGNUstepValue() cfValue {
 	p.ignore()
 	p.scanUntil('>')
 	if p.peek() == eof {
-		p.failf("unterminated GNUStep extended value")
+		p.failf("unterminated GNUstep extended value")
 	}
 	if p.empty() {
-		p.failf("empty GNUStep extended value")
+		p.failf("empty GNUstep extended value")
 	}
 	v := p.emit()
 	p.next()
@@ -460,7 +460,7 @@ func (p *textParser) parseGNUstepValue() cfValue {
 	switch typ {
 	case 'I':
 		if v == "" {
-			p.failf("truncated GNUStep extended value")
+			p.failf("truncated GNUstep extended value")
 		}
 		if v[0] == '-' {
 			n := must(strconv.ParseInt(v, 10, 64))
@@ -471,7 +471,7 @@ func (p *textParser) parseGNUstepValue() cfValue {
 		return &cfReal{value: must(strconv.ParseFloat(v, 64))}
 	case 'B':
 		if v == "" {
-			p.failf("truncated GNUStep extended value")
+			p.failf("truncated GNUstep extended value")
 		}
 		return cfBool(v[0] == 'Y')
 	default: // 'D'
