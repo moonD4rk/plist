@@ -249,3 +249,19 @@ func TestTextUnicodeEscapeDigits(t *testing.T) {
 		}
 	}
 }
+
+func TestTextBlockComments(t *testing.T) {
+	documents := map[string][]string{
+		"(a, /*/ b, /*/ c)":   {"a", "c"},
+		"(a, /**/ b)":         {"a", "b"},
+		"(a, /***/ b)":        {"a", "b"},
+		"(a, /* * / */ b)":    {"a", "b"},
+		"/*/ x */ (a) /*//*/": {"a"},
+	}
+	for document, want := range documents {
+		var got []string
+		if err := Unmarshal([]byte(document), &got); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("Unmarshal(%q) = %q with error %v, want %q", document, got, err, want)
+		}
+	}
+}

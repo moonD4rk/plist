@@ -60,6 +60,7 @@ var InvalidTextPlists = []struct {
 	{"Line break inside a byte of data", "<0a0\nb>"},
 	{"Unicode escape without digits", `("\Uzz")`},
 	{"Unicode escape at the end of a string", `("\U")`},
+	{"Block comment opened by /*/", "(a, /*/ b)"},
 	{"Array without commas", "(a b)"},
 	{"Array that starts with a comma", "(,a)"},
 	{"Array with two commas in a row", "(a,,b)"},

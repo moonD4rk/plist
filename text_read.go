@@ -227,11 +227,13 @@ func (p *textParser) skipWhitespaceAndComments() {
 			}
 			p.backup()
 		case strings.HasPrefix(p.input[p.pos:], "/*"):
-			x := strings.Index(p.input[p.pos:], "*/")
+			// The search starts past the opening, whose * does not close the comment in "/*/".
+			body := p.pos + len("/*")
+			x := strings.Index(p.input[body:], "*/")
 			if x < 0 {
 				p.failf("unexpected eof in block comment")
 			}
-			p.pos += x + len("*/")
+			p.pos = body + x + len("*/")
 		default:
 			p.ignore()
 			return
