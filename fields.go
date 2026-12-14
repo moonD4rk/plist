@@ -125,7 +125,7 @@ func (fields structFields) addEmbedded(outer field, inner structFields) structFi
 
 // dominantFields keeps, of the fields that share a name, the one embedded least deeply. Of several at
 // that depth it keeps the only one whose tag has the name; if there is none or more, it drops them all.
-// These are the rules of encoding/json.
+// That is the rule for Go selectors, with the tie-break for tagged fields from encoding/json.
 func dominantFields(candidates structFields) structFields {
 	var fields structFields
 	for i, f := range candidates {
