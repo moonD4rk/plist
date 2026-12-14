@@ -147,7 +147,7 @@ func TestMarshalNilArrayElement(t *testing.T) {
 		"nil in a field": struct{ List []any }{[]any{nil, "a"}},
 	}
 	for name, value := range values {
-		for _, format := range []Format{FormatXML, FormatBinary} {
+		for _, format := range allFormats {
 			t.Run(name+"/"+format.String(), func(t *testing.T) {
 				var xml, got any
 				marshalThenUnmarshal(t, value, FormatXML, &xml)
@@ -156,6 +156,13 @@ func TestMarshalNilArrayElement(t *testing.T) {
 					t.Errorf("decoded %#v, want %#v", got, xml)
 				}
 			})
+		}
+	}
+
+	for _, format := range []Format{FormatOpenStep, FormatGNUstep} {
+		data, err := Marshal([]any{"a", nil, (*Cat)(nil), "b"}, format)
+		if want := "(a,b,)"; err != nil || string(data) != want {
+			t.Errorf("%s: encoded %q with error %v, want %q", format, data, err, want)
 		}
 	}
 }

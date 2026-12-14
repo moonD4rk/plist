@@ -121,8 +121,8 @@ func (e *Encoder) Encode(v any) (err error) {
 // that depth, the one whose tag gives the key is encoded if it is the only such field, and none otherwise.
 //
 // Pointer values encode as the value pointed to. A nil pointer or interface value is left out of the
-// dictionary or struct that holds it, without a call to its MarshalPlist or MarshalText method. At the
-// root it is an error.
+// array, dictionary or struct that holds it, in every format and without a call to its MarshalPlist or
+// MarshalText method. At the root it is an error.
 //
 // Channel, complex, function and unsafe.Pointer values cannot be encoded, and neither can a value held in an
 // interface type that has methods. Any attempt to do so causes Marshal to return an error.
@@ -304,10 +304,10 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 			}
 			return cfData(b)
 		}
-		values := make([]cfValue, val.Len())
+		values := make([]cfValue, 0, val.Len())
 		for i, length := 0, val.Len(); i < length; i++ {
 			if elem := e.marshal(val.Index(i)); elem != nil {
-				values[i] = elem
+				values = append(values, elem)
 			}
 		}
 		return &cfArray{values}
