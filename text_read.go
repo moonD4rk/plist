@@ -511,16 +511,16 @@ func (p *textParser) parseGNUstepBase64() cfData {
 	v := p.emit()
 
 	if p.next() != ']' {
-		p.failf("invalid GNUStep base64 data (expected ']')")
+		p.failf("invalid GNUstep base64 data (expected ']')")
 	}
 	if p.next() != '>' {
-		p.failf("invalid GNUStep base64 data (expected '>')")
+		p.failf("invalid GNUstep base64 data (expected '>')")
 	}
 
 	// Dropping the other characters is what NSDataBase64DecodingIgnoreUnknownCharacters does.
 	data, err := base64.StdEncoding.DecodeString(strings.Map(base64Set.filter, v))
 	if err != nil {
-		p.failf("invalid GNUStep base64 data: " + err.Error())
+		p.failf("invalid GNUstep base64 data: " + err.Error())
 	}
 	return cfData(data)
 }
