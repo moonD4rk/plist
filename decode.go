@@ -118,8 +118,8 @@ func startsWithTag(data []byte) bool {
 //   - A string is stored in a string, or passed to UnmarshalText if the value implements
 //     encoding.TextUnmarshaler.
 //
-// To decode into an empty interface value, Unmarshal replaces whatever the interface holds with one
-// of the following:
+// To decode into an interface value that holds a non-nil pointer, Unmarshal decodes into the value
+// the pointer points to. Into any other empty interface value, it stores one of the following:
 //
 //	string, bool
 //	int64, or uint64 for integers above math.MaxInt64
@@ -251,6 +251,37 @@ func (d *Decoder) unmarshalCoerced(s string, dst reflect.Value) {
 	}
 }
 
+// indirect follows pointers, allocating nil ones, and the non-nil pointer an interface holds.
+// It follows each such pointer once, so that an interface that leads back to itself is replaced.
+func indirect(dst reflect.Value) reflect.Value {
+	var followed []reflect.Value
+	for {
+		if dst.Kind() == reflect.Interface && !dst.IsNil() {
+			if held := dst.Elem(); held.Kind() == reflect.Ptr && !held.IsNil() && !containsPointer(followed, held) {
+				followed = append(followed, held)
+				dst = held
+				continue
+			}
+		}
+		if dst.Kind() != reflect.Ptr {
+			return dst
+		}
+		if dst.IsNil() {
+			settable(dst).Set(reflect.New(dst.Type().Elem()))
+		}
+		dst = dst.Elem()
+	}
+}
+
+func containsPointer(pointers []reflect.Value, p reflect.Value) bool {
+	for _, q := range pointers {
+		if q.Type() == p.Type() && q.Pointer() == p.Pointer() {
+			return true
+		}
+	}
+	return false
+}
+
 func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 	if src == nil {
 		return
@@ -259,13 +290,7 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 		panic(errNotSettable)
 	}
 
-	for dst.Kind() == reflect.Ptr {
-		if dst.IsNil() {
-			settable(dst).Set(reflect.New(dst.Type().Elem()))
-		}
-		dst = dst.Elem()
-	}
-
+	dst = indirect(dst)
 	if isEmptyInterface(dst) {
 		v := d.valueInterface(src)
 		settable(dst).Set(reflect.ValueOf(v))

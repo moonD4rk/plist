@@ -310,3 +310,42 @@ func TestUnmarshalReplacesArray(t *testing.T) {
 		t.Errorf("two elements into [1]int: got %v with error %v, want an error and no change", short, err)
 	}
 }
+
+func TestUnmarshalIntoPointerInInterface(t *testing.T) {
+	type record struct {
+		Name  string
+		Count int
+	}
+	document := []byte(xmlPreamble + `<plist version="1.0"><dict><key>Name</key><string>n</string></dict></plist>`)
+	decoded := map[string]any{"Name": "n"}
+
+	existing := &record{Count: 7}
+	var held any = existing
+	if err := Unmarshal(document, &held); err != nil || held != any(existing) || *existing != (record{Name: "n", Count: 7}) {
+		t.Errorf("interface holding a pointer: holds %#v with error %v, want the same pointer to {n 7}", held, err)
+	}
+
+	field := struct{ Value any }{Value: &record{Count: 7}}
+	nested := []byte(xmlPreamble + `<plist version="1.0"><dict><key>Value</key><dict><key>Name</key><string>n</string></dict></dict></plist>`)
+	err := Unmarshal(nested, &field)
+	if got, ok := field.Value.(*record); err != nil || !ok || *got != (record{Name: "n", Count: 7}) {
+		t.Errorf("field holding a pointer: holds %#v with error %v, want a pointer to {n 7}", field.Value, err)
+	}
+
+	var value any = record{Count: 7}
+	if err := Unmarshal(document, &value); err != nil || !reflect.DeepEqual(value, decoded) {
+		t.Errorf("interface holding a struct: holds %#v with error %v, want %v", value, err, decoded)
+	}
+
+	var self any
+	self = &self
+	if err := Unmarshal(document, &self); err != nil || !reflect.DeepEqual(self, decoded) {
+		t.Errorf("interface holding a pointer to itself: holds %#v with error %v, want %v", self, err, decoded)
+	}
+
+	var a, b any
+	a, b = &b, &a
+	if err := Unmarshal(document, &a); err != nil || !reflect.DeepEqual(a, decoded) || b != any(&a) {
+		t.Errorf("two interfaces holding pointers to each other: hold %#v and %#v with error %v", a, b, err)
+	}
+}
