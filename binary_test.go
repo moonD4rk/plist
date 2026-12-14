@@ -381,3 +381,44 @@ func TestBplistVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestBplistMalformedObjects(t *testing.T) {
+	inHeader := singleObjectBplist(markerTrue)
+	copy(inHeader[len(inHeader)-binaryTrailerSize-4:], []byte{0, 0, 0, 4})
+
+	malformed := map[string][]byte{
+		"object inside the header":           inHeader,
+		"date marker with a 4-byte size":     singleObjectBplist(markerDate|2, 0, 0, 0, 0, 0, 0, 0, 0),
+		"date marker without a size":         singleObjectBplist(markerDate, 0, 0, 0, 0, 0, 0, 0, 0),
+		"count that is a string":             singleObjectBplist(markerArray|0xF, markerASCII|1, 'x'),
+		"count that is a boolean":            singleObjectBplist(markerData|0xF, markerTrue),
+		"count with a high half":             singleObjectBplist(markerData|0xF, markerInt|4, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0),
+		"negative count":                     singleObjectBplist(markerData|0xF, markerInt|3, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF),
+		"integer that runs into the table":   singleObjectBplist(markerInt|3, 1),
+		"real that runs into the table":      singleObjectBplist(markerReal|3, 0, 0),
+		"date that runs into the table":      singleObjectBplist(markerDate|3, 0),
+		"UID that runs into the table":       singleObjectBplist(markerUID|7, 0),
+		"count that runs into the table":     singleObjectBplist(markerData|0xF, markerInt|3, 0),
+		"long integer that runs past it all": singleObjectBplist(markerInt | 4),
+	}
+	for name, document := range malformed {
+		var got any
+		err := Unmarshal(document, &got)
+		var syntaxErr *SyntaxError
+		if !errors.As(err, &syntaxErr) || syntaxErr.Format != FormatBinary {
+			t.Errorf("%s: decoded %#v with error %v, want a binary syntax error", name, got, err)
+		}
+	}
+
+	valid := map[string][]byte{
+		"8-byte integer at the end":  singleObjectBplist(markerInt|3, 0, 0, 0, 0, 0, 0, 0, 7),
+		"16-byte integer at the end": singleObjectBplist(markerInt|4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7),
+		"count as a 1-byte integer":  singleObjectBplist(append([]byte{markerData | 0xF, markerInt, 15}, make([]byte, 15)...)...),
+		"count as an 8-byte integer": singleObjectBplist(append([]byte{markerData | 0xF, markerInt | 3, 0, 0, 0, 0, 0, 0, 0, 15}, make([]byte, 15)...)...),
+	}
+	for name, document := range valid {
+		if err := Unmarshal(document, new(any)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

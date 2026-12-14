@@ -203,6 +203,9 @@ func (p *binaryParser) object(index uint64) cfValue {
 	}
 
 	off, _, _ := p.readSizedInt(p.trailer.offsetTableStart+(index*uint64(p.trailer.offsetSize)), int(p.trailer.offsetSize))
+	if off < binaryHeaderSize {
+		panic(fmt.Errorf("object#%d starts inside the header (0x%x)", index, off))
+	}
 	if off > p.trailer.offsetTableStart-1 {
 		panic(fmt.Errorf("object#%d starts beyond beginning of object table (0x%x, table@0x%x)", index, off, p.trailer.offsetTableStart))
 	}
@@ -218,6 +221,13 @@ func (p *binaryParser) checkRange(start, length uint64) {
 	size := uint64(len(p.buffer))
 	if start > size || length > size-start {
 		panic(fmt.Errorf("read of %d bytes at offset 0x%x exceeds buffer length %d", length, start, size))
+	}
+}
+
+// checkObject fails for a value whose bytes run past the objects, into the offset table or the trailer.
+func (p *binaryParser) checkObject(start, length uint64) {
+	if start > p.trailer.offsetTableStart || length > p.trailer.offsetTableStart-start {
+		panic(fmt.Errorf("value of %d bytes at offset 0x%x ends beyond the objects (table@0x%x)", length, start, p.trailer.offsetTableStart))
 	}
 }
 
@@ -282,17 +292,20 @@ func (p *binaryParser) readScalar(off uint64) cfValue {
 	case markerReal:
 		switch 1 << (marker & 0x0F) {
 		case 4:
-			p.checkRange(off+1, 4)
+			p.checkObject(off+1, 4)
 			bits := binary.BigEndian.Uint32(p.buffer[off+1:])
 			return &cfReal{is32: true, value: float64(math.Float32frombits(bits))}
 		case 8:
-			p.checkRange(off+1, 8)
+			p.checkObject(off+1, 8)
 			bits := binary.BigEndian.Uint64(p.buffer[off+1:])
 			return &cfReal{value: math.Float64frombits(bits)}
 		}
 		panic(errors.New("illegal float size"))
 	case markerDate:
-		p.checkRange(off+1, 8)
+		if marker != markerDate|3 {
+			panic(fmt.Errorf("illegal date marker 0x%02x at offset 0x%x", marker, off))
+		}
+		p.checkObject(off+1, 8)
 		seconds := math.Float64frombits(binary.BigEndian.Uint64(p.buffer[off+1:])) + appleEpochOffset
 		sec, frac := math.Modf(seconds)
 		return cfDate(time.Unix(int64(sec), int64(frac*float64(time.Second))).In(time.UTC))
@@ -303,7 +316,9 @@ func (p *binaryParser) readScalar(off uint64) cfValue {
 	case markerUTF16:
 		return cfString(p.readUTF16(off))
 	case markerUID: // Somehow different than int: low half is nbytes - 1 instead of log2(nbytes)
-		lo, hi, _ := p.readSizedInt(off+1, int(marker&0xF)+1)
+		size := uint64(marker&0xF) + 1
+		p.checkObject(off+1, size)
+		lo, hi, _ := p.readSizedInt(off+1, int(size))
 		if hi != 0 || lo > math.MaxUint32 {
 			panic(errUIDRange)
 		}
@@ -313,8 +328,9 @@ func (p *binaryParser) readScalar(off uint64) cfValue {
 }
 
 func (p *binaryParser) readInt(off uint64) (lo, hi, next uint64) {
-	marker := p.buffer[off]
-	return p.readSizedInt(off+1, 1<<(marker&0xF))
+	size := 1 << (p.buffer[off] & 0xF)
+	p.checkObject(off+1, uint64(size))
+	return p.readSizedInt(off+1, size)
 }
 
 func (p *binaryParser) readCount(off uint64) (count, start uint64) {
@@ -324,7 +340,15 @@ func (p *binaryParser) readCount(off uint64) (count, start uint64) {
 		return count, off + 1
 	}
 
-	count, _, start = p.readInt(off + 1)
+	// A count too large for the marker follows it as an integer object.
+	if p.buffer[off+1]&0xF0 != markerInt {
+		panic(fmt.Errorf("count at offset 0x%x is not an integer (0x%02x)", off+1, p.buffer[off+1]))
+	}
+	var hi uint64
+	count, hi, start = p.readInt(off + 1)
+	if hi != 0 {
+		panic(fmt.Errorf("count at offset 0x%x is negative or does not fit in 64 bits", off+1))
+	}
 	// A count cannot exceed the object region. Rejecting it here keeps the sums and products computed from it from wrapping.
 	if count > p.trailer.offsetTableStart {
 		panic(fmt.Errorf("element count %d at offset 0x%x exceeds object region (table@0x%x)", count, start, p.trailer.offsetTableStart))

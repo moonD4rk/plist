@@ -146,7 +146,10 @@ A panic in an `UnmarshalPlist` or `UnmarshalText` method, or in the `io.Reader` 
 
 These documents are now a `*SyntaxError`:
 
-- a version other than `bplist00` and `bplist01`. v1 computed the version in 8 bits and took headers such as `bplist1&` for version 0.
+- a version other than `bplist00` and `bplist01`. v1 computed the version in 8 bits and took headers such as `bplist1&` for version 0;
+- an object that starts inside the 8-byte header, which v1 read as a string made of the header's bytes;
+- an integer, real, date or UID whose bytes run past the objects into the offset table or the trailer;
+- a date whose marker byte is not `0x33`, and an array, dictionary, string or data whose extended count is not an integer object.
 
 ### UIDs
 
