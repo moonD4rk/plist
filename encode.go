@@ -77,9 +77,9 @@ func (e *Encoder) Encode(v any) (err error) {
 //
 // Marshal traverses the value v recursively.
 // The property list formats bear no representation for nil values: a nil pointer, a nil interface value and
-// a nil result of MarshalPlist are an error as the root value and are left out anywhere else, in every format.
-// A struct field or map entry holding one is not written, and an array element is skipped. The MarshalPlist
-// or MarshalText method of a nil pointer is not called.
+// a nil result of MarshalPlist. A struct field holding one is not written. As the root value, an array
+// element or a map value one is an error, in every format: leaving an element out would move those after it,
+// and a map would lose a key. The MarshalPlist or MarshalText method of a nil pointer is not called.
 //
 // Strings, integers of varying size, floats and booleans are encoded as the property list type of the same kind.
 // The OpenStep format has only strings and stores them all as such.
@@ -303,10 +303,11 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 			}
 			return cfData(b)
 		}
-		values := make([]cfValue, 0, val.Len())
-		for i, length := 0, val.Len(); i < length; i++ {
-			if elem := e.marshal(val.Index(i)); elem != nil {
-				values = append(values, elem)
+		values := make([]cfValue, val.Len())
+		for i := range values {
+			values[i] = e.marshal(val.Index(i))
+			if values[i] == nil {
+				panic(errNilArrayElement)
 			}
 		}
 		return &cfArray{values}
@@ -321,10 +322,12 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 			values: make([]cfValue, 0, l),
 		}
 		for _, keyv := range val.MapKeys() {
-			if elem := e.marshal(val.MapIndex(keyv)); elem != nil {
-				dict.keys = append(dict.keys, keyv.String())
-				dict.values = append(dict.values, elem)
+			elem := e.marshal(val.MapIndex(keyv))
+			if elem == nil {
+				panic(fmt.Errorf("%w for key %q", errNilMapValue, keyv.String()))
 			}
+			dict.keys = append(dict.keys, keyv.String())
+			dict.values = append(dict.values, elem)
 		}
 		return dict
 	default:
