@@ -3,7 +3,6 @@ package plist
 import (
 	"bytes"
 	"encoding"
-	"fmt"
 	"io"
 	"math"
 	"reflect"
@@ -148,7 +147,10 @@ func startsWithTag(data []byte) bool {
 // text otherwise, or if the first XML element is not one a property list has.
 //
 // Unmarshal returns a *SyntaxError for a document that is not a well-formed property list, and an
-// *UnmarshalTypeError for a value that does not fit the Go value that takes its place.
+// *UnmarshalTypeError for a value that does not fit the Go value that takes its place: a value of
+// another type, a number out of its range, an array longer than a Go array, a dictionary for a map
+// whose keys are not strings, or an OpenStep string that does not parse as the value it is stored in.
+// It returns the error of an UnmarshalPlist or UnmarshalText method as it is.
 //
 // Unmarshal limits the work a document can ask for, and the error for a document over a limit wraps
 // ErrLimitExceeded. Containers nested deeper than about 128 levels are over the limit. A binary property
@@ -219,29 +221,36 @@ func (d *Decoder) unmarshalTime(date cfDate, dst reflect.Value) {
 }
 
 func (d *Decoder) unmarshalCoerced(s string, dst reflect.Value) {
+	check := func(err error) {
+		if err != nil {
+			panic(&UnmarshalTypeError{Value: "string", Type: dst.Type()})
+		}
+	}
 	switch dst.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		i := must(strconv.ParseInt(s, 10, dst.Type().Bits()))
+		i, err := strconv.ParseInt(s, 10, dst.Type().Bits())
+		check(err)
 		settable(dst).SetInt(i)
 		return
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		i := must(strconv.ParseUint(s, 10, dst.Type().Bits()))
+		i, err := strconv.ParseUint(s, 10, dst.Type().Bits())
+		check(err)
 		settable(dst).SetUint(i)
 		return
 	case reflect.Float32, reflect.Float64:
-		f := must(strconv.ParseFloat(s, dst.Type().Bits()))
+		f, err := strconv.ParseFloat(s, dst.Type().Bits())
+		check(err)
 		settable(dst).SetFloat(f)
 		return
 	case reflect.Bool:
-		b := must(strconv.ParseBool(s))
+		b, err := strconv.ParseBool(s)
+		check(err)
 		settable(dst).SetBool(b)
 		return
 	case reflect.Struct:
 		if dst.Type() == timeType {
 			t, err := time.Parse(textDateLayout, s)
-			if err != nil {
-				panic(err)
-			}
+			check(err)
 			settable(dst).Set(reflect.ValueOf(t.In(time.UTC)))
 			return
 		}
@@ -366,7 +375,7 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 			settable(dst).SetBytes(b)
 		case reflect.Array:
 			if dst.Len() < len(b) {
-				panic(fmt.Errorf("plist: attempted to unmarshal %d bytes into a byte array of size %d", len(b), dst.Len()))
+				panic(incompatibleTypeError)
 			}
 			array := reflect.New(settable(dst).Type()).Elem()
 			copy(array.Bytes(), b)
@@ -411,7 +420,7 @@ func (d *Decoder) unmarshalArray(a *cfArray, dst reflect.Value) {
 		dst.Set(slice)
 	case reflect.Array:
 		if len(a.values) > dst.Len() {
-			panic(fmt.Errorf("plist: attempted to unmarshal %d values into an array of size %d", len(a.values), dst.Len()))
+			panic(&UnmarshalTypeError{Value: a.typeName(), Type: dst.Type()})
 		}
 		array := reflect.New(settable(dst).Type()).Elem()
 		for i, value := range a.values {
@@ -438,12 +447,11 @@ func (d *Decoder) unmarshalDict(dict *cfDict, dst reflect.Value) {
 			}
 		}
 	case reflect.Map:
+		if !stringType.ConvertibleTo(typ.Key()) {
+			panic(&UnmarshalTypeError{Value: dict.typeName(), Type: typ})
+		}
 		if dst.IsNil() {
 			settable(dst).Set(reflect.MakeMap(typ))
-		}
-
-		if !stringType.ConvertibleTo(dst.Type().Key()) {
-			panic(fmt.Errorf("plist: attempt to decode dictionary into map with non-string key type `%v'", dst.Type().Key()))
 		}
 
 		for i, key := range dict.keys {
