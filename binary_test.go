@@ -362,3 +362,22 @@ func TestUIDRange(t *testing.T) {
 		}
 	}
 }
+
+func TestBplistVersion(t *testing.T) {
+	document := singleObjectBplist(markerTrue)
+	for _, version := range []string{"00", "01"} {
+		copy(document[6:], version)
+		var got bool
+		if err := Unmarshal(document, &got); err != nil || !got {
+			t.Errorf("version %q: decoded %v with error %v", version, got, err)
+		}
+	}
+	// In uint8 arithmetic, as v1 computed it, each of these is version 0 or 1.
+	for _, version := range []string{"1&", "1'", "02", "10", "0a", "\x00\x00", "  "} {
+		copy(document[6:], version)
+		var syntaxErr *SyntaxError
+		if err := Unmarshal(document, new(any)); !errors.As(err, &syntaxErr) || syntaxErr.Format != FormatBinary {
+			t.Errorf("version %q: error %v, want a binary syntax error", version, err)
+		}
+	}
+}

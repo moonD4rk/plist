@@ -123,9 +123,8 @@ func (p *binaryParser) parseDocument() (root cfValue, parseError error) {
 		panic(errors.New("incomprehensible magic"))
 	}
 
-	version := int(((p.buffer[6] - '0') * 10) + (p.buffer[7] - '0'))
-	if version > 1 {
-		panic(fmt.Errorf("unexpected version %d", version))
+	if version := string(p.buffer[6:8]); version != "00" && version != "01" {
+		panic(fmt.Errorf("unexpected version %q", version))
 	}
 
 	p.trailerStart = uint64(len(p.buffer) - binaryTrailerSize)

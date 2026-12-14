@@ -142,6 +142,12 @@ These documents are now a `*SyntaxError`, as they are for CoreFoundation and for
 
 A panic in an `UnmarshalPlist` or `UnmarshalText` method, or in the `io.Reader` of a `Decoder`, is not recovered. v1 returned a panic that held an `error` as the error of `Unmarshal` or `Decode`.
 
+### Binary documents
+
+These documents are now a `*SyntaxError`:
+
+- a version other than `bplist00` and `bplist01`. v1 computed the version in 8 bits and took headers such as `bplist1&` for version 0.
+
 ### UIDs
 
 CoreFoundation keeps a UID in 32 bits, and v2 holds every format to that:
