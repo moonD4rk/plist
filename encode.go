@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"reflect"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -31,7 +32,8 @@ func NewEncoder(w io.Writer, format Format) *Encoder {
 
 // SetIndent turns on pretty-printing for the XML and text formats; the binary format ignores it.
 // Each element begins on a new line and is preceded by one copy of indent for each level it is nested.
-// indent is written to the output as it is, so it should consist of white space only.
+// indent may hold only spaces and tabs: Encode returns an error for any other, in every format, since
+// what is written between the elements becomes part of the document.
 func (e *Encoder) SetIndent(indent string) {
 	e.indent = indent
 }
@@ -43,6 +45,9 @@ func (e *Encoder) SetIndent(indent string) {
 func (e *Encoder) Encode(v any) (err error) {
 	if e.format < FormatXML || e.format > FormatGNUstep {
 		return fmt.Errorf("plist: invalid encoding format %d", e.format)
+	}
+	if strings.Trim(e.indent, " \t") != "" {
+		return fmt.Errorf("plist: indent %q has characters other than spaces and tabs", e.indent)
 	}
 
 	defer func() {
@@ -137,6 +142,7 @@ func Marshal(v any, format Format) ([]byte, error) {
 
 // MarshalIndent works like Marshal, but each property list element begins on a new line and is
 // preceded by one copy of indent for each level it is nested, as described for Encoder.SetIndent.
+// It returns an error for an indent that holds anything but spaces and tabs.
 func MarshalIndent(v any, format Format, indent string) ([]byte, error) {
 	buf := &bytes.Buffer{}
 	enc := NewEncoder(buf, format)

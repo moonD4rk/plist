@@ -31,6 +31,8 @@ The package name is still `plist`.
 | `Decoder.Format` field | `Decoder.Format()` method |
 | `Fuzz` (build tag `gofuzz`) | removed |
 
+`MarshalIndent` and `Encode` return an error for an indent that holds anything but spaces and tabs, such as `"x"` or `"\n"`. v1 wrote it between the elements, which made a document that could not be read, or one with another meaning.
+
 `Marshal`, `MarshalIndent` and `Encode` return an error for a `Format` that is not one of the four formats, before they marshal anything. In v1, 0 wrote binary.
 
 `Unmarshal` no longer reports the format it detected. Use a `Decoder` when you need it:

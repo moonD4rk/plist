@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -182,6 +183,34 @@ func TestAstralRuneMarshal(t *testing.T) {
 		data, err := Marshal(value, f)
 		if want := `"grin \Ud83d\Ude00 end"`; err != nil || string(data) != want {
 			t.Errorf("%s: encoded %s with error %v, want %s", f, data, err, want)
+		}
+	}
+}
+
+func TestIndentMustBeSpacesAndTabs(t *testing.T) {
+	value := map[string][]string{"k": {"a", "b"}}
+	for _, format := range allFormats {
+		for _, indent := range []string{"", " ", "\t", "    ", " \t "} {
+			data, err := MarshalIndent(value, format, indent)
+			if err != nil {
+				t.Errorf("%s with indent %q: %v", format, indent, err)
+				continue
+			}
+			var got map[string][]string
+			if err := Unmarshal(data, &got); err != nil || !reflect.DeepEqual(got, value) {
+				t.Errorf("%s with indent %q: read back %v with error %v", format, indent, got, err)
+			}
+		}
+		for _, indent := range []string{"x", "<", "--", "\n", "\r", " x", "\u00a0", "\u2028", "/*", "\x00"} {
+			var buf bytes.Buffer
+			enc := NewEncoder(&buf, format)
+			enc.SetIndent(indent)
+			if err := enc.Encode(value); err == nil || buf.Len() != 0 {
+				t.Errorf("%s with indent %q: Encode wrote %q with error %v, want an error and no output", format, indent, buf.Bytes(), err)
+			}
+			if _, err := MarshalIndent(value, format, indent); err == nil {
+				t.Errorf("%s with indent %q: MarshalIndent succeeded", format, indent)
+			}
 		}
 	}
 }
