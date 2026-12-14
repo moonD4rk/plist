@@ -110,12 +110,12 @@ func startsWithTag(data []byte) bool {
 //   - A dictionary is stored in a struct or in a map whose key type is a string type. Keys are matched
 //     to struct fields by the names Marshal would write, case-sensitively, and a key without a field
 //     is ignored. Entries are added to a map that already has some.
-//   - An array is stored in a slice or an array. The slice is replaced by a new one that holds just
-//     its elements, so an empty array gives an empty slice that is not nil. An array that is too short
-//     for them is an error; one that is longer keeps its remaining elements.
-//   - Data is stored in a slice or an array of bytes. A binary property list can store equal data
-//     once and refer to it from several places; the slices decoded from it then share memory, so
-//     copy such a slice before changing its bytes.
+//   - An array is stored in a slice or an array. Either is replaced by one that holds just its elements:
+//     an empty array gives an empty slice that is not nil, and the elements of a Go array past them are
+//     zero. A Go array that is too short for them is an error.
+//   - Data is stored in a slice or an array of bytes, and the bytes of a Go array past it are zero.
+//     A binary property list can store equal data once and refer to it from several places; the
+//     slices decoded from it then share memory, so copy such a slice before changing its bytes.
 //   - A date is stored in a time.Time.
 //   - A string is stored in a string, or passed to UnmarshalText if the value implements
 //     encoding.TextUnmarshaler.
@@ -358,7 +358,9 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 			if dst.Len() < len(b) {
 				panic(fmt.Errorf("plist: attempted to unmarshal %d bytes into a byte array of size %d", len(b), dst.Len()))
 			}
-			copy(settable(dst).Bytes(), b)
+			array := reflect.New(settable(dst).Type()).Elem()
+			copy(array.Bytes(), b)
+			dst.Set(array)
 		default:
 			panic(incompatibleTypeError)
 		}
@@ -401,9 +403,11 @@ func (d *Decoder) unmarshalArray(a *cfArray, dst reflect.Value) {
 		if len(a.values) > dst.Len() {
 			panic(fmt.Errorf("plist: attempted to unmarshal %d values into an array of size %d", len(a.values), dst.Len()))
 		}
+		array := reflect.New(settable(dst).Type()).Elem()
 		for i, value := range a.values {
-			d.unmarshal(value, dst.Index(i))
+			d.unmarshal(value, array.Index(i))
 		}
+		dst.Set(array)
 	default:
 		panic(&UnmarshalTypeError{Value: a.typeName(), Type: dst.Type()})
 	}

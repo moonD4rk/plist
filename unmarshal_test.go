@@ -307,3 +307,23 @@ func TestUnmarshalReplacesSlice(t *testing.T) {
 		t.Errorf("empty array decoded as %#v with error %v, want an empty slice that is not nil", empty, err)
 	}
 }
+
+func TestUnmarshalReplacesArray(t *testing.T) {
+	numbers := [4]int{9, 9, 9, 9}
+	document := xmlPreamble + `<plist version="1.0"><array><integer>1</integer></array></plist>`
+	if err := Unmarshal([]byte(document), &numbers); err != nil || numbers != [4]int{1, 0, 0, 0} {
+		t.Errorf("decoded %v with error %v, want [1 0 0 0]", numbers, err)
+	}
+
+	bytes := [4]byte{9, 9, 9, 9}
+	document = xmlPreamble + `<plist version="1.0"><data>AQ==</data></plist>`
+	if err := Unmarshal([]byte(document), &bytes); err != nil || bytes != [4]byte{1, 0, 0, 0} {
+		t.Errorf("decoded %v with error %v, want [1 0 0 0]", bytes, err)
+	}
+
+	short := [1]int{9}
+	document = xmlPreamble + `<plist version="1.0"><array><integer>1</integer><integer>2</integer></array></plist>`
+	if err := Unmarshal([]byte(document), &short); err == nil || short != [1]int{9} {
+		t.Errorf("two elements into [1]int: got %v with error %v, want an error and no change", short, err)
+	}
+}
