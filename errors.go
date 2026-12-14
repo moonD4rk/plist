@@ -84,10 +84,7 @@ func (e *invalidTargetError) Error() string {
 	}
 }
 
-var (
-	errNotSettable      = errors.New("plist: decode target cannot be set")
-	errUnmarshalerCycle = errors.New("plist: UnmarshalPlist calls nest too deeply: a method may decode into its own receiver")
-)
+var errNotSettable = errors.New("plist: decode target cannot be set")
 
 // notXMLError makes parse read a document that only looked like XML as text.
 type notXMLError struct{}

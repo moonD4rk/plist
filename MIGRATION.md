@@ -168,10 +168,6 @@ These documents are now a `*SyntaxError`, as they are for CoreFoundation and for
 - A pair of `\U` escapes that form a UTF-16 surrogate pair reads as one character. v1 gave two U+FFFD.
 - An OpenStep document turns on the conversion of strings to numbers, booleans and dates for that document only. In v1 it stayed on for later documents decoded by the same `Decoder`.
 
-### UnmarshalPlist that decodes into its receiver
-
-An `UnmarshalPlist` method that passes its own receiver to the callback calls itself without end. The callback now returns an error once such calls nest 1000 deep, where v1 ran out of stack and ended the program. Decode into a type without the method instead, as `encoding/json` users do: `type plain T; return unmarshal((*plain)(t))`.
-
 ### Panics
 
 A panic in an `UnmarshalPlist` or `UnmarshalText` method, or in the `io.Reader` of a `Decoder`, is not recovered. v1 returned a panic that held an `error` as the error of `Unmarshal` or `Decode`.

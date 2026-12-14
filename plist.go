@@ -59,7 +59,7 @@ type Marshaler interface {
 // The function takes the same kinds of target as Unmarshal, so it needs a non-nil pointer.
 //
 // It is safe to call the unmarshal function more than once. Passing it the receiver itself
-// calls UnmarshalPlist again, without end; the function returns an error once such calls nest too deeply.
+// calls UnmarshalPlist again and recurses without end.
 type Unmarshaler interface {
 	UnmarshalPlist(unmarshal func(any) error) error
 }

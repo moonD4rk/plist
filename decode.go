@@ -15,7 +15,6 @@ type Decoder struct {
 	reader        io.Reader
 	format        Format
 	coerceStrings bool
-	callbacks     int // UnmarshalPlist callbacks that have not returned
 }
 
 // NewDecoder returns a Decoder that reads from r.
@@ -162,8 +161,8 @@ func startsWithTag(data []byte) bool {
 // another type, a number out of its range, an array longer than a Go array, a dictionary for a map
 // whose keys are not strings, or an OpenStep string that does not parse as the value it is stored in.
 // An error of an UnmarshalPlist or UnmarshalText method is returned so that errors.Is and errors.As find
-// it, and a panic in one is not recovered. An UnmarshalPlist method must not pass its own receiver to the callback it is given, which
-// would call the method again without end; the callback returns an error once such calls nest too deeply.
+// it, and a panic in one is not recovered. An UnmarshalPlist method must not pass its own receiver to the
+// callback it is given, which would call the method again without end.
 //
 // Unmarshal limits the work a document can ask for, and the error for a document over a limit wraps
 // ErrLimitExceeded. Arrays and dictionaries may be nested only so deep, in every format. A binary property
@@ -201,16 +200,10 @@ func isEmptyInterface(v reflect.Value) bool {
 func (d *Decoder) unmarshalUnmarshaler(src cfValue, u Unmarshaler) {
 	err := u.UnmarshalPlist(func(i any) (err error) {
 		defer func() {
-			d.callbacks--
 			if r := recover(); r != nil {
 				err = recovered(r)
 			}
 		}()
-		// A method that hands its own receiver to the callback would otherwise recurse until the stack overflows.
-		d.callbacks++
-		if d.callbacks > maxIndirections {
-			panic(plistError{errUnmarshalerCycle})
-		}
 		d.unmarshalInto(src, i)
 		return err
 	})

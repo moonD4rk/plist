@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"reflect"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -390,41 +389,5 @@ func TestUnmarshalMapKeyTypes(t *testing.T) {
 		if _, err := Marshal(reflect.MakeMap(reflect.TypeOf(target).Elem()).Interface(), FormatXML); err == nil {
 			t.Errorf("%T: Marshal accepts a map that Unmarshal rejects", target)
 		}
-	}
-}
-
-type selfUnmarshaler struct{ calls int }
-
-func (s *selfUnmarshaler) UnmarshalPlist(unmarshal func(any) error) error {
-	s.calls++
-	return unmarshal(s)
-}
-
-type aliasUnmarshaler struct{ Name string }
-
-func (a *aliasUnmarshaler) UnmarshalPlist(unmarshal func(any) error) error {
-	type plain aliasUnmarshaler
-	return unmarshal((*plain)(a))
-}
-
-func TestUnmarshalPlistIntoItsOwnReceiver(t *testing.T) {
-	for _, document := range []string{`{Name = n;}`, `<plist><dict><key>Name</key><string>n</string></dict></plist>`} {
-		var self selfUnmarshaler
-		if err := Unmarshal([]byte(document), &self); !errors.Is(err, errUnmarshalerCycle) {
-			t.Errorf("%s: error %v after %d calls, want %v", document, err, self.calls, errUnmarshalerCycle)
-		}
-
-		var alias aliasUnmarshaler
-		if err := Unmarshal([]byte(document), &alias); err != nil || alias.Name != "n" {
-			t.Errorf("%s into a type that decodes into an alias of itself: %+v with error %v", document, alias, err)
-		}
-	}
-
-	// The count is of calls that have not returned, not of calls made.
-	list := `(` + strings.Repeat(`{Name = n;},`, 3*maxIndirections) + `)`
-	var many []aliasUnmarshaler
-	dec := NewDecoder(strings.NewReader(list))
-	if err := dec.Decode(&many); err != nil || len(many) != 3*maxIndirections {
-		t.Errorf("a list of %d values with UnmarshalPlist: decoded %d with error %v", 3*maxIndirections, len(many), err)
 	}
 }
