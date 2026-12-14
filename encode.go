@@ -113,7 +113,8 @@ func (e *Encoder) Encode(v any) (err error) {
 //
 // The exported fields of an embedded struct, or of the struct an embedded pointer points to, are encoded
 // as if they were fields of the outer struct, also when the embedded type is unexported. A nil embedded
-// pointer adds no fields. A key in the tag of an embedded struct field is ignored.
+// pointer adds no fields. An embedded struct whose tag gives a key is not treated as embedded: it is
+// encoded as one field with that key.
 //
 // Of several fields with the same key, only the one embedded least deeply is encoded. If several share
 // that depth, the one whose tag gives the key is encoded if it is the only such field, and none otherwise.

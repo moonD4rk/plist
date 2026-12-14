@@ -699,3 +699,53 @@ func TestMarshalByteElementsWithMethods(t *testing.T) {
 		}
 	}
 }
+
+type TaggedInner struct{ A string }
+
+type taggedUnexported struct{ A string }
+
+func TestEmbeddedStructWithKey(t *testing.T) {
+	type byValue struct {
+		TaggedInner `plist:"inner"`
+		B           string
+	}
+	type byPointer struct {
+		*TaggedInner `plist:"inner,omitempty"`
+		B            string
+	}
+	type unexported struct {
+		taggedUnexported `plist:"inner"`
+		B                string
+	}
+	type onlyOptions struct {
+		TaggedInner `plist:",omitempty"`
+		B           string
+	}
+	nested := map[string]any{"inner": map[string]any{"A": "a"}, "B": "b"}
+
+	tests := []struct {
+		value any
+		want  map[string]any
+	}{
+		{byValue{TaggedInner{"a"}, "b"}, nested},
+		{byPointer{&TaggedInner{"a"}, "b"}, nested},
+		{byPointer{nil, "b"}, map[string]any{"B": "b"}},
+		{unexported{taggedUnexported{"a"}, "b"}, nested},
+		{onlyOptions{TaggedInner{"a"}, "b"}, map[string]any{"A": "a", "B": "b"}},
+	}
+	for _, tc := range tests {
+		for _, format := range []Format{FormatXML, FormatBinary, FormatGNUstep} {
+			var got map[string]any
+			marshalThenUnmarshal(t, tc.value, format, &got)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("%T in %s: encoded as %#v, want %#v", tc.value, format, got, tc.want)
+			}
+
+			back := reflect.New(reflect.TypeOf(tc.value))
+			marshalThenUnmarshal(t, tc.value, format, back.Interface())
+			if !reflect.DeepEqual(back.Elem().Interface(), tc.value) {
+				t.Errorf("%T in %s: came back as %+v, want %+v", tc.value, format, back.Elem().Interface(), tc.value)
+			}
+		}
+	}
+}

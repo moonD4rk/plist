@@ -65,13 +65,16 @@ func fieldsOf(typ reflect.Type, embedding []reflect.Type) structFields {
 		}
 
 		f := newField(sf)
-		if embedded, ok := embeddedStruct(sf); ok {
+		embedded, isEmbedded := embeddedStruct(sf)
+		switch {
+		case isEmbedded && f.tagged:
+			// As in encoding/json, a key in the tag makes the struct a field of that name.
+			fields = append(fields, f)
+		case isEmbedded:
 			if !containsType(embedding, embedded) {
 				fields = fields.addEmbedded(f, fieldsOf(embedded, embedding))
 			}
-			continue
-		}
-		if sf.IsExported() {
+		case sf.IsExported():
 			fields = append(fields, f)
 		}
 	}

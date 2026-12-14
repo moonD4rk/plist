@@ -107,6 +107,7 @@ If decoding into a slice or a Go array fails, the slice or array is left as it w
 - The exported fields of an embedded struct are promoted also when the embedded type is unexported, for decoding and for encoding, as in `encoding/json`. v1 ignored them. A document can now set these fields. If a key needs a nil embedded pointer to an unexported struct type, decoding returns an error, because the package cannot allocate it.
 - Of several fields with the same key at the same depth, the only one whose tag gives the key wins. If there is no such field, or more than one, none of them is used. In v1 the last one won. This can make a key disappear when a newly promoted field has the same name as another field at its depth.
 - Put `plist:"-"` on an embedded field to keep the v1 behavior for it.
+- An embedded struct whose tag gives a key, as in `Inner `plist:"inner"``, is one field with that key, holding a dictionary, as in `encoding/json`. v1 ignored the key and promoted the fields of the struct. Remove the key from the tag to keep them promoted; options such as `plist:",omitempty"` do not give a key.
 
 ### XML documents
 
