@@ -149,6 +149,9 @@ func startsWithTag(data []byte) bool {
 // well-formed if it ends before its root element closes, if its plist element holds more than one value,
 // or if a key in a dictionary has no value.
 //
+// In OpenStep and GNUstep strings, a \U escape stands for a UTF-16 code unit, so a character above
+// U+FFFF takes two of them.
+//
 // Unmarshal returns a *SyntaxError for a document that is not a well-formed property list, and an
 // *UnmarshalTypeError for a value that does not fit the Go value that takes its place: a value of
 // another type, a number out of its range, an array longer than a Go array, a dictionary for a map

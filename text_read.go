@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -311,7 +312,7 @@ func (p *textParser) parseEscape() string {
 	case 'x': // This is our extension.
 		s = string(rune(p.parseHexDigits(2)))
 	case 'u', 'U': // 'u' is a GNUstep extension.
-		s = string(rune(p.parseHexDigits(4)))
+		s = string(p.parseUnicodeEscape())
 	case '0', '1', '2', '3', '4', '5', '6', '7':
 		p.backup()
 		s = string(rune(p.parseOctalDigits(3)))
@@ -321,6 +322,25 @@ func (p *textParser) parseEscape() string {
 	}
 	p.ignore()
 	return s
+}
+
+// parseUnicodeEscape reads the digits of a \U escape, which name a UTF-16 code unit, and the low surrogate
+// escape that must follow a high one.
+func (p *textParser) parseUnicodeEscape() rune {
+	r := rune(p.parseHexDigits(4))
+	if !utf16.IsSurrogate(r) {
+		return r
+	}
+	start := p.pos
+	if p.next() == '\\' {
+		if u := p.next(); u == 'U' || u == 'u' {
+			if pair := utf16.DecodeRune(r, rune(p.parseHexDigits(4))); pair != unicode.ReplacementChar {
+				return pair
+			}
+		}
+	}
+	p.pos = start
+	return unicode.ReplacementChar
 }
 
 // parseQuotedString reads a string after its opening quote.

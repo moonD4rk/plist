@@ -116,3 +116,22 @@ func TestTextQuotedStringEscapes(t *testing.T) {
 		t.Errorf("decoded %q, want %q", got, want)
 	}
 }
+
+func TestTextSurrogatePairEscapes(t *testing.T) {
+	tests := []struct {
+		document string
+		want     string
+	}{
+		{`"\UD83D\UDE00"`, "\U0001F600"},
+		{`"\ud83d\ude00"`, "\U0001F600"},
+		{`"a\UD83Db"`, "a\uFFFDb"},
+		{`"\UD83D\U0041"`, "\uFFFDA"},
+		{`"\UDE00\UD83D"`, "\uFFFD\uFFFD"},
+	}
+	for _, tc := range tests {
+		var got string
+		if err := Unmarshal([]byte(tc.document), &got); err != nil || got != tc.want {
+			t.Errorf("%s: decoded %q with error %v, want %q", tc.document, got, err, tc.want)
+		}
+	}
+}
