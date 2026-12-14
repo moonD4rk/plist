@@ -14,6 +14,7 @@ var InvalidXMLPlists = []struct {
 	{"unknown element doct", "<plist><doct><key>helo</key><string></string></doct></plist>"},
 	{"dict with string instead of key", "<plist><dict><string>helo</string></dict></plist>"},
 	{"dict with key but no value", "<plist><dict><key>helo</key></dict></plist>"},
+	{"dict with two keys in a row", "<plist><dict><key>a</key><key>b</key><string>v</string></dict></plist>"},
 	{"integer with non-numeric value", "<plist><integer>helo</integer></plist>"},
 	{"empty integer", "<plist><integer></integer></plist>"},
 	{"real with non-numeric value", "<plist><real>helo</real></plist>"},

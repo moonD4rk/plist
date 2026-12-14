@@ -179,8 +179,13 @@ func (p *xmlParser) parseDict() cfValue {
 			}
 		case xml.StartElement:
 			if token.Name.Local == xmlKeyTag {
+				if key != nil {
+					panic(errors.New("missing value in dictionary"))
+				}
 				var k string
-				_ = p.decoder.DecodeElement(&k, &token)
+				if err := p.decoder.DecodeElement(&k, &token); err != nil {
+					panic(err)
+				}
 				key = &k
 				continue
 			}
