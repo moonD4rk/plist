@@ -107,7 +107,11 @@ func TestUnmarshalInvalidTarget(t *testing.T) {
 	}{
 		{`{Name=n;}`, nil, "plist: cannot decode into nil"},
 		{`{Name=n;}`, record{}, "plist: cannot decode into non-pointer plist.record"},
-		{`{Name=n;}`, nilMap, "plist: cannot decode into nil map[string]string"},
+		{`{Name=n;}`, nilMap, "plist: cannot decode into non-pointer map[string]string"},
+		{`{Name=n;}`, map[string]string{}, "plist: cannot decode into non-pointer map[string]string"},
+		{`{Name=n;}`, struct{ Name *string }{new(string)}, "plist: cannot decode into non-pointer struct { Name *string }"},
+		{`{Name=n;}`, struct{ Other string }{}, "plist: cannot decode into non-pointer struct { Other string }"},
+		{`<string>s</string>`, valueSink{new(string)}, "plist: cannot decode into non-pointer plist.valueSink"},
 		{`{Name=n;}`, nilPointer, "plist: cannot decode into nil *plist.record"},
 		{`{Name=n;}`, struct{ Name *string }{}, "plist: cannot decode into non-pointer struct { Name *string }"},
 		{`{Name=n;}`, embedsName{}, "plist: cannot decode into non-pointer plist.embedsName"},
@@ -142,29 +146,8 @@ func TestUnmarshalInvalidTarget(t *testing.T) {
 	}
 }
 
-func TestUnmarshalWithoutPointer(t *testing.T) {
-	document := []byte(`<dict><key>Name</key><string>n</string></dict>`)
-
-	byValue := map[string]string{}
-	if err := Unmarshal(document, byValue); err != nil || byValue["Name"] != "n" {
-		t.Errorf("map by value: decoded %q with error %v", byValue, err)
-	}
-
-	var name string
-	if err := Unmarshal([]byte(`<string>n</string>`), valueSink{&name}); err != nil || name != "n" {
-		t.Errorf("Unmarshaler by value: decoded %q with error %v", name, err)
-	}
-
-	holder := struct{ Name *string }{new(string)}
-	if err := Unmarshal(document, holder); err != nil || *holder.Name != "n" {
-		t.Errorf("struct holding a pointer: decoded %q with error %v", *holder.Name, err)
-	}
-
-	if err := Unmarshal(document, struct{ Other string }{}); err != nil {
-		t.Errorf("struct by value with nothing to store: %v", err)
-	}
-
-	format, err := unmarshalFormat(document, nil)
+func TestDecoderReportsFormatForNilTarget(t *testing.T) {
+	format, err := unmarshalFormat([]byte(`<dict><key>Name</key><string>n</string></dict>`), nil)
 	if format != FormatXML || err == nil {
 		t.Errorf("nil target: format %s with error %v, want XML and an error", format.String(), err)
 	}

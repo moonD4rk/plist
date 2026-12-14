@@ -3,7 +3,6 @@ package plist
 import (
 	"bytes"
 	"encoding"
-	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -101,8 +100,7 @@ func startsWithTag(data []byte) bool {
 // Unmarshal parses the property list in data and stores the result in the value pointed to by v.
 // It detects the format from the document itself; a Decoder reports which format it found.
 //
-// v must be a non-nil pointer. As an exception, a non-nil map can receive a dictionary.
-// Unmarshal returns an error if it has to store a value and v gives it no way to do so.
+// If v is nil or not a pointer, Unmarshal returns an error.
 //
 // Unmarshal uses the inverse of the type encodings that Marshal uses, allocating maps, slices and
 // pointers as necessary:
@@ -170,24 +168,11 @@ func settable(dst reflect.Value) reflect.Value {
 	return dst
 }
 
-// unmarshalInto reports a value that cannot be set as a fault of v, the value the caller passed in.
 func (d *Decoder) unmarshalInto(src cfValue, v any) {
 	target := reflect.ValueOf(v)
-	defer func() {
-		r := recover()
-		if r == nil {
-			return
-		}
-		if err, ok := r.(error); !ok || !errors.Is(err, errNotSettable) {
-			panic(r)
-		}
-		if !target.IsValid() {
-			panic(&invalidTargetError{})
-		}
-		isNil := (target.Kind() == reflect.Ptr || target.Kind() == reflect.Map) && target.IsNil()
-		panic(&invalidTargetError{typ: target.Type(), isNil: isNil})
-	}()
-
+	if target.Kind() != reflect.Ptr || target.IsNil() {
+		panic(&invalidTargetError{typ: reflect.TypeOf(v)})
+	}
 	d.unmarshal(src, target)
 }
 

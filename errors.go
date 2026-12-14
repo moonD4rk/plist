@@ -60,17 +60,15 @@ func wrapSyntaxError(format Format, err error) error {
 	return &SyntaxError{Format: format, Err: err}
 }
 
-// invalidTargetError names the value given to Unmarshal, not the value inside it that could not be set.
 type invalidTargetError struct {
-	typ   reflect.Type // nil for an untyped nil target
-	isNil bool
+	typ reflect.Type // nil for an untyped nil target
 }
 
 func (e *invalidTargetError) Error() string {
 	switch {
 	case e.typ == nil:
 		return "plist: cannot decode into nil"
-	case e.isNil:
+	case e.typ.Kind() == reflect.Ptr:
 		return "plist: cannot decode into nil " + e.typ.String()
 	default:
 		return "plist: cannot decode into non-pointer " + e.typ.String()
