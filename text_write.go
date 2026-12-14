@@ -87,6 +87,9 @@ func (w *textWriter) quote(s string) string {
 			}
 
 			switch c {
+			case 0:
+				// Raw, it would make a document that starts with a quote look like UTF-16.
+				b.WriteString(`\000`)
 			case '\a':
 				b.WriteString(`\a`)
 			case '\b':

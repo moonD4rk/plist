@@ -203,6 +203,7 @@ A binary date is a 64-bit float of seconds since 2001. v2 converts the whole sec
 
 ### OpenStep and GNUstep strings
 
+- U+0000 is written as the escape `\000`. v1 wrote the byte itself, and a document that starts with a quote and that byte is taken for UTF-16 by v1, v2 and `plutil` alike.
 - U+0080 to U+00FF are written as `\U00XX` escapes. v1 wrote octal escapes, which `plutil` reads as other characters.
 - A rune above U+FFFF is written as two `\U` escapes that form a UTF-16 surrogate pair. v1 wrote five or six hex digits, which no reader, v1 included, reads back correctly.
 

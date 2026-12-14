@@ -749,3 +749,12 @@ func TestEmbeddedStructWithKey(t *testing.T) {
 		}
 	}
 }
+
+func TestTextWritesNULAsAnEscape(t *testing.T) {
+	for _, format := range []Format{FormatOpenStep, FormatGNUstep} {
+		data, err := Marshal([]string{"\x00", "a\x007", "\x00\x00"}, format)
+		if want := `("\000","a\0007","\000\000",)`; err != nil || string(data) != want {
+			t.Errorf("%s: Marshal = %s with error %v, want %s", format, data, err, want)
+		}
+	}
+}
