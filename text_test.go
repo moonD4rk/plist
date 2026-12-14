@@ -83,7 +83,6 @@ func TestTextArrayKeepsEmptyStrings(t *testing.T) {
 		`("", "")`:   {"", ""},
 		`(a,"",b,)`:  {"a", "", "b"},
 		`()`:         {},
-		`(,)`:        {},
 	}
 	for document, want := range documents {
 		var got []string
@@ -168,6 +167,25 @@ func TestTextErrorsKeepPercentSigns(t *testing.T) {
 		var v any
 		if err := Unmarshal([]byte(tc.document), &v); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: error %v, want one that contains %s", tc.document, err, tc.want)
+		}
+	}
+}
+
+func TestTextArrayCommas(t *testing.T) {
+	documents := map[string][]string{
+		"()":                    {},
+		"( )":                   {},
+		"(a)":                   {"a"},
+		"(a,)":                  {"a"},
+		"(a , b)":               {"a", "b"},
+		"(a,b,)":                {"a", "b"},
+		"(a /* c */ , /* d */)": {"a"},
+		"(\"a\"\n,\n\"b\"\n)":   {"a", "b"},
+	}
+	for document, want := range documents {
+		var got []string
+		if err := Unmarshal([]byte(document), &got); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("Unmarshal(%q) = %q with error %v, want %q", document, got, err, want)
 		}
 	}
 }

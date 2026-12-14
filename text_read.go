@@ -430,7 +430,7 @@ loop:
 	return dict.maybeUID(p.format == FormatOpenStep)
 }
 
-// parseArray reads an array after its '('.
+// parseArray reads an array after its '('. A comma stands between two elements and may follow the last one.
 func (p *textParser) parseArray() *cfArray {
 	var values []cfValue
 	for {
@@ -442,12 +442,23 @@ func (p *textParser) parseArray() *cfArray {
 		case ')':
 			return &cfArray{values}
 		case ',':
-			continue
+			p.failf("missing element before , in array")
 		default:
 			p.backup()
 		}
 
 		values = append(values, p.parseValue())
+
+		p.skipWhitespaceAndComments()
+		switch p.next() {
+		case eof:
+			p.failf("unexpected eof in array")
+		case ')':
+			return &cfArray{values}
+		case ',':
+		default:
+			p.failf("missing , in array")
+		}
 	}
 }
 

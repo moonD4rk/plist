@@ -111,6 +111,12 @@ These documents are now a `*SyntaxError`:
 
 Content after the root element is still ignored, as `plutil` ignores it. Inside the `<plist>` element, what follows the value is now read up to `</plist>`, so it has to be XML that `encoding/xml` accepts, as everything before it always had to be. For example, a comment that contains `--` there is now an error, though `plutil` accepts it.
 
+### OpenStep and GNUstep documents
+
+These documents are now a `*SyntaxError`, as they are for CoreFoundation and for GNUstep:
+
+- an array whose elements are not separated by exactly one comma: `(a b)`, `(,a)` and `(a,,b)`. v1 read all three. A comma after the last element, as in `(a,b,)`, is still accepted.
+
 ### OpenStep and GNUstep strings
 
 - An octal escape from `\200` to `\377` stands for a byte in the NeXTSTEP encoding, as CoreFoundation and `plutil` read it, so `\351` is now `Ø`. v1 read it as Latin-1, giving `é`, as GNUstep's own parser still does; v2 uses the NeXTSTEP encoding in GNUstep documents too. A file that v1 wrote in either format with such escapes, for any of the characters U+0080 to U+00FF, reads back differently in v2. To convert one, decode it with v1 and encode the result with v2, which writes `\U` escapes that CoreFoundation and GNUstep read the same way. `\376` and `\377`, which NeXTSTEP leaves unassigned, read as U+FFFD.

@@ -47,6 +47,12 @@ var InvalidTextPlists = []struct {
 	{"Unterminated GNUStep quoted value (EOF)", "<*D\""},
 	{"Poorly-terminated GNUStep quoted value", "<*D\">"},
 	{"Empty GNUStep quoted extended value", "<*D\"\">"},
+	{"Array without commas", "(a b)"},
+	{"Array that starts with a comma", "(,a)"},
+	{"Array with two commas in a row", "(a,,b)"},
+	{"Array with two trailing commas", "(a,,)"},
+	{"Array of only a comma", "(,)"},
+	{"Nested arrays without a comma", "((a) (b))"},
 }
 
 func TestInvalidTextPlists(t *testing.T) {

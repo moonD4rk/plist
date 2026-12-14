@@ -792,7 +792,7 @@ var tests = []TestData{
 		Name:  "Empty Strings in Arrays",
 		Value: []string{"A", ""},
 		Documents: map[Format][]byte{
-			FormatOpenStep: []byte(`(A,,,"",)`),
+			FormatOpenStep: []byte(`(A,"",)`),
 		},
 		SkipEncode: map[Format]bool{FormatOpenStep: true},
 	},
