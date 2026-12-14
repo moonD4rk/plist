@@ -238,6 +238,7 @@ func TestUnmarshalNumberOutOfRange(t *testing.T) {
 		{"<integer>-1</integer>", new(uint64)},
 		{"<real>1e39</real>", new(float32)},
 		{"<real>-1e39</real>", new(float32)},
+		{"<real>3.4028235677973366e+38</real>", new(float32)},
 		{"<dict><key>CF$UID</key><integer>300</integer></dict>", new(int8)},
 	}
 	for _, tc := range tests {
@@ -253,11 +254,13 @@ func TestUnmarshalNumberOutOfRange(t *testing.T) {
 		I8  int8
 		U8  uint8
 		F32 float32
+		Max float32
 		Inf float32
 	}
 	document := xmlPreamble + `<plist version="1.0"><dict><key>I8</key><integer>-128</integer><key>U8</key><integer>255</integer>` +
-		`<key>F32</key><real>3.4e38</real><key>Inf</key><real>-inf</real></dict></plist>`
-	if err := Unmarshal([]byte(document), &limits); err != nil || limits.I8 != -128 || limits.U8 != 255 || limits.F32 != 3.4e38 || !math.IsInf(float64(limits.Inf), -1) {
+		`<key>F32</key><real>3.4e38</real><key>Max</key><real>3.4028235e+38</real><key>Inf</key><real>-inf</real></dict></plist>`
+	if err := Unmarshal([]byte(document), &limits); err != nil || limits.I8 != -128 || limits.U8 != 255 || limits.F32 != 3.4e38 ||
+		limits.Max != math.MaxFloat32 || !math.IsInf(float64(limits.Inf), -1) {
 		t.Errorf("values at the limits decoded as %+v with error %v", limits, err)
 	}
 

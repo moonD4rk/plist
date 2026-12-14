@@ -351,7 +351,8 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 	case *cfInteger:
 		storeInteger(dst, src.signed && int64(src.value) < 0, src.value, incompatibleTypeError)
 	case *cfReal:
-		if dst.Kind() != reflect.Float32 && dst.Kind() != reflect.Float64 || dst.OverflowFloat(src.value) {
+		if dst.Kind() != reflect.Float32 && dst.Kind() != reflect.Float64 ||
+			dst.Kind() == reflect.Float32 && overflowsFloat32(src.value) {
 			panic(incompatibleTypeError)
 		}
 		settable(dst).SetFloat(src.value)
@@ -391,6 +392,11 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 	case *cfDict:
 		d.unmarshalDict(src, dst)
 	}
+}
+
+// The halfway point between math.MaxFloat32 and 2^128 is where a float64 starts to round to an infinite float32.
+func overflowsFloat32(v float64) bool {
+	return !math.IsInf(v, 0) && math.Abs(v) >= 0x1.ffffffp+127
 }
 
 // A negative n is in two's complement, as cfInteger holds it.
