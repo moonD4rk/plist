@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/bits"
 	"time"
 	"unicode/utf16"
 )
@@ -229,25 +230,17 @@ func (w *binaryWriter) writeBool(v bool) {
 }
 
 func (w *binaryWriter) writeInt(signed bool, n uint64) {
-	switch {
-	case n <= uint64(0xff):
-		w.writeByte(markerInt | 0x0)
-		w.writeSizedInt(n, 1)
-	case n <= uint64(0xffff):
-		w.writeByte(markerInt | 0x1)
-		w.writeSizedInt(n, 2)
-	case n <= uint64(0xffffffff):
-		w.writeByte(markerInt | 0x2)
-		w.writeSizedInt(n, 4)
-	case n > uint64(0x7fffffffffffffff) && !signed:
+	if n > math.MaxInt64 && !signed {
 		// Eight bytes are read as a signed integer, so a larger unsigned one takes sixteen with the high half zero.
-		w.writeByte(markerInt | 0x4)
+		w.writeByte(markerInt | 4)
 		w.writeSizedInt(0, 8)
 		w.writeSizedInt(n, 8)
-	default:
-		w.writeByte(markerInt | 0x3)
-		w.writeSizedInt(n, 8)
+		return
 	}
+	size := minIntSize(n)
+	// The low four bits give the size as a power of two.
+	w.writeByte(markerInt | uint8(bits.TrailingZeros(uint(size))))
+	w.writeSizedInt(n, size)
 }
 
 func (w *binaryWriter) writeUID(u UID) {

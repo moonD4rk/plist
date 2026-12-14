@@ -42,8 +42,8 @@ linters:
     - mirror
     - misspell
     - nakedret
-    # predeclared — disabled because upstream code shadows builtins (len, cap, new, max)
-    # - predeclared
+    - predeclared
+    - modernize
     - revive
     - unconvert
     - unparam
@@ -55,7 +55,7 @@ linters:
     - gocognit
     - nestif
 
-    # Note: copyloopvar, intrange, modernize, perfsprint require Go 1.22+
+    # Note: copyloopvar, intrange, perfsprint require Go 1.22+
     # They will be enabled when Go version constraint is lifted.
 
   settings:
@@ -90,7 +90,6 @@ linters:
         - unnamedResult
         - whyNoLint
         - singleCaseSwitch
-        - emptyFallthrough   # intentional fallthrough in text_generator
         - emptyStringTest    # len(s)==0 vs s=="" is stylistic, not a bug
     lll:
       line-length: 140
@@ -123,8 +122,6 @@ linters:
     staticcheck:
       checks:
         - "all"
-        - "-SA4016" # bitwise OR with zero — intentional for format tag clarity
-        - "-SA9004" # first const in group has explicit type — intentional for iota-like patterns
 
   exclusions:
     presets:
@@ -143,20 +140,6 @@ linters:
           - forcetypeassert
           - gocognit
           - gocritic
-      # Internal writer operations use panic/recover pattern — errors are caught at the boundary
-      - source: "p\\.writer\\.Write|io\\.WriteString|p\\.WriteByte|p\\.WriteString|binary\\.Write"
-        linters:
-          - errcheck
-      # Panic/recover control flow in encode/decode boundaries
-      - source: "r\\.\\(error\\)"
-        linters:
-          - errcheck
-      - source: "p\\.reader\\.(Read|Seek)"
-        linters:
-          - errcheck
-      - source: "p\\.xmlDecoder\\.(Skip|DecodeElement)"
-        linters:
-          - errcheck
 
 formatters:
   enable:
