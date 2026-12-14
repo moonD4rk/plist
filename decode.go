@@ -349,7 +349,7 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 
 		panic(incompatibleTypeError)
 	case *cfInteger:
-		storeInteger(dst, src.signed, src.value, incompatibleTypeError)
+		storeInteger(dst, src.signed && int64(src.value) < 0, src.value, incompatibleTypeError)
 	case *cfReal:
 		if dst.Kind() != reflect.Float32 && dst.Kind() != reflect.Float64 || dst.OverflowFloat(src.value) {
 			panic(incompatibleTypeError)

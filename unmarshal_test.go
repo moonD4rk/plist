@@ -267,6 +267,26 @@ func TestUnmarshalNumberOutOfRange(t *testing.T) {
 	}
 }
 
+func TestUnmarshalNonNegativeSignedIntoUnsigned(t *testing.T) {
+	int128HighOnesLowFive := "bplist00\x14\xff\xff\xff\xff\xff\xff\xff\xff\x00\x00\x00\x00\x00\x00\x00\x05\x08" +
+		"\x00\x00\x00\x00\x00\x00\x01\x01\x00\x00\x00\x00\x00\x00\x00\x01" +
+		"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x19"
+	tests := []struct {
+		document string
+		want     uint64
+	}{
+		{xmlPreamble + `<plist version="1.0"><integer>-0</integer></plist>`, 0},
+		{`<*I-0>`, 0},
+		{int128HighOnesLowFive, 5},
+	}
+	for _, tc := range tests {
+		var got uint64
+		if err := Unmarshal([]byte(tc.document), &got); err != nil || got != tc.want {
+			t.Errorf("%q: decoded %d with error %v, want %d", tc.document, got, err, tc.want)
+		}
+	}
+}
+
 func TestUnmarshalReplacesSlice(t *testing.T) {
 	backing := []string{"old0", "old1", "old2", "old3"}
 	got := backing[:1]
