@@ -193,6 +193,7 @@ A nil value is a nil pointer, a nil interface value or a nil result of `MarshalP
 
 - `MarshalPlist` and `MarshalText` are found behind any number of pointers and interface values, as in `encoding/json`. v1 looked one level deep, so a `**T` or a `*any` holding a `T` was written as the plain struct, without calling the method of `T`.
 - A `time.Time` held in an interface type that has methods, such as a field of type `fmt.Stringer`, is written as a date. v1 wrote the string its `MarshalText` returns. Any other value in such an interface is still an error unless it implements `Marshaler` or `encoding.TextMarshaler`.
+- A slice or array whose element type is a byte type with a `MarshalPlist` or `MarshalText` method, on the type or on a pointer to it, is written as an array with one value for each element, as in `encoding/json`. v1 wrote it as data and never called the method.
 - A value that leads back to itself through pointers, interface values or `MarshalPlist` results alone is the error `plist: cannot encode a value that leads back to itself`: a `MarshalPlist` that returns its receiver, or `var x any; x = &x`. v1 ran out of stack or never returned.
 
 ### Binary dates

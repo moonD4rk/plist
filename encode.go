@@ -91,7 +91,8 @@ func (e *Encoder) Encode(v any) (err error) {
 // found behind any number of pointers and interface values, as a time.Time and a UID are.
 //
 // Slice and Array values are encoded as property list arrays, except for slices and arrays
-// of bytes (of any type whose underlying type is uint8), which are encoded as data.
+// of bytes (of any type whose underlying type is uint8), which are encoded as data. If the element
+// type or a pointer to it implements Marshaler or encoding.TextMarshaler, they are arrays as well.
 //
 // Map values encode as dictionaries. The map's key type must be a string type;
 // there is no provision for encoding non-string dictionary keys.
@@ -142,7 +143,22 @@ func MarshalIndent(v any, format Format, indent string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-var timeType = reflect.TypeOf((*time.Time)(nil)).Elem()
+var (
+	timeType          = reflect.TypeOf((*time.Time)(nil)).Elem()
+	marshalerType     = reflect.TypeOf((*Marshaler)(nil)).Elem()
+	textMarshalerType = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
+)
+
+// isData reports whether a slice or array type is written as data: its elements are bytes, and their type
+// has no method that says how to encode one of them.
+func isData(typ reflect.Type) bool {
+	elem := typ.Elem()
+	if elem.Kind() != reflect.Uint8 {
+		return false
+	}
+	pointer := reflect.PtrTo(elem)
+	return !pointer.Implements(marshalerType) && !pointer.Implements(textMarshalerType)
+}
 
 // implementation returns val as a T, or a pointer to val when val is addressable and the pointer is a T.
 func implementation[T any](val reflect.Value) (T, bool) {
@@ -280,7 +296,7 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 	case reflect.Bool:
 		return cfBool(val.Bool())
 	case reflect.Slice, reflect.Array:
-		if typ.Elem().Kind() == reflect.Uint8 {
+		if isData(typ) {
 			var b []byte
 			if val.CanAddr() && val.Kind() == reflect.Slice {
 				// arrays may be addressable but do not support .Bytes

@@ -658,3 +658,44 @@ func TestMarshalIndirectionCycles(t *testing.T) {
 		}
 	}
 }
+
+type flagByte uint8
+
+func (f flagByte) MarshalText() ([]byte, error) { return []byte(fmt.Sprintf("flag-%d", uint8(f))), nil }
+
+func (f *flagByte) UnmarshalText(text []byte) error {
+	_, err := fmt.Sscanf(string(text), "flag-%d", (*uint8)(f))
+	return err
+}
+
+type pointerFlagByte uint8
+
+func (f *pointerFlagByte) MarshalPlist() (any, error) { return int(*f) + 100, nil }
+
+func TestMarshalByteElementsWithMethods(t *testing.T) {
+	for _, format := range allFormats {
+		var texts []string
+		marshalThenUnmarshal(t, []flagByte{1, 2}, format, &texts)
+		if want := []string{"flag-1", "flag-2"}; !reflect.DeepEqual(texts, want) {
+			t.Errorf("%s: a slice of bytes with MarshalText decoded as %q, want %q", format, texts, want)
+		}
+
+		var flags []flagByte
+		marshalThenUnmarshal(t, [2]flagByte{3, 4}, format, &flags)
+		if want := []flagByte{3, 4}; !reflect.DeepEqual(flags, want) {
+			t.Errorf("%s: an array of bytes with MarshalText came back as %v, want %v", format, flags, want)
+		}
+
+		var numbers []int
+		marshalThenUnmarshal(t, []pointerFlagByte{1, 2}, format, &numbers)
+		if want := []int{101, 102}; !reflect.DeepEqual(numbers, want) {
+			t.Errorf("%s: a slice of bytes with a pointer MarshalPlist decoded as %v, want %v", format, numbers, want)
+		}
+
+		// The elements of an array that cannot be addressed are plain numbers, as in encoding/json.
+		marshalThenUnmarshal(t, [2]pointerFlagByte{1, 2}, format, &numbers)
+		if want := []int{1, 2}; !reflect.DeepEqual(numbers, want) {
+			t.Errorf("%s: an array of bytes with a pointer MarshalPlist decoded as %v, want %v", format, numbers, want)
+		}
+	}
+}
