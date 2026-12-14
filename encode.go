@@ -232,6 +232,7 @@ func isXMLChar(r rune) bool {
 
 // enter counts a container that is about to be encoded. Without the limit a value that contains itself
 // would recurse until the stack overflows, and a deeper document could not be read back.
+// Encode resets the count, so the paths that panic need not undo it.
 func (e *Encoder) enter() {
 	e.depth++
 	if e.depth > maxParseDepth {
@@ -239,14 +240,9 @@ func (e *Encoder) enter() {
 	}
 }
 
-func (e *Encoder) leave() {
-	e.depth--
-}
-
 // marshalStruct marshals a reflected struct value to a plist dictionary
 func (e *Encoder) marshalStruct(typ reflect.Type, val reflect.Value) cfValue {
 	e.enter()
-	defer e.leave()
 	fields := cachedFields(typ)
 
 	dict := &cfDict{
@@ -267,6 +263,7 @@ func (e *Encoder) marshalStruct(typ reflect.Type, val reflect.Value) cfValue {
 		dict.values = append(dict.values, encoded)
 	}
 
+	e.depth--
 	return dict
 }
 
@@ -335,7 +332,7 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 		if e.format != FormatBinary {
 			// Outside the binary format a UID is written as a dictionary.
 			e.enter()
-			e.leave()
+			e.depth--
 		}
 		return cfUID(val.Uint())
 	}
@@ -372,7 +369,6 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 			return cfData(b)
 		}
 		e.enter()
-		defer e.leave()
 		values := make([]cfValue, val.Len())
 		for i := range values {
 			values[i] = e.marshal(val.Index(i))
@@ -380,6 +376,7 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 				panic(plistError{errNilArrayElement})
 			}
 		}
+		e.depth--
 		return &cfArray{values}
 	case reflect.Map:
 		if typ.Key().Kind() != reflect.String {
@@ -387,7 +384,6 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 		}
 
 		e.enter()
-		defer e.leave()
 		l := val.Len()
 		dict := &cfDict{
 			keys:   make([]string, 0, l),
@@ -402,6 +398,7 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 			dict.keys = append(dict.keys, keyv.String())
 			dict.values = append(dict.values, elem)
 		}
+		e.depth--
 		return dict
 	default:
 		panic(plistError{&unsupportedTypeError{typ}})
