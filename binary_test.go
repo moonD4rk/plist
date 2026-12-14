@@ -469,3 +469,30 @@ func TestBplistDateKeepsItsFraction(t *testing.T) {
 		}
 	}
 }
+
+func TestBplistDateRoundTrip(t *testing.T) {
+	dates := []time.Time{
+		time.Date(2116, 2, 21, 0, 53, 21, 0, time.UTC),
+		time.Date(2200, 1, 1, 23, 47, 1, 0, time.UTC),
+		time.Date(2261, 12, 31, 23, 59, 59, 0, time.UTC),
+		time.Date(1700, 1, 1, 0, 0, 1, 0, time.UTC),
+		time.Date(2024, 5, 6, 7, 8, 9, 500000000, time.UTC),
+		time.Date(2024, 5, 6, 7, 8, 9, 250000000, time.UTC),
+		time.Date(1999, 12, 31, 23, 59, 59, 750000000, time.UTC),
+	}
+	for _, want := range dates {
+		var got time.Time
+		marshalThenUnmarshal(t, want, FormatBinary, &got)
+		if !got.Equal(want) {
+			t.Errorf("decoded %v, want %v", got.Format(time.RFC3339Nano), want.Format(time.RFC3339Nano))
+		}
+	}
+
+	// A float64 of this size has steps of 119 or 238 ns, so other fractions come back as the nearest step.
+	want := time.Date(2024, 5, 6, 7, 8, 9, 123456789, time.UTC)
+	var got time.Time
+	marshalThenUnmarshal(t, want, FormatBinary, &got)
+	if diff := got.Sub(want); diff < -120 || diff > 120 {
+		t.Errorf("decoded %v, which is %v from %v", got.Format(time.RFC3339Nano), diff, want.Format(time.RFC3339Nano))
+	}
+}

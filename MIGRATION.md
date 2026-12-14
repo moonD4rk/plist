@@ -173,6 +173,10 @@ A nil value is a nil pointer, a nil interface value or a nil result of `MarshalP
 - A nil element of an array is an error, `plist: cannot encode a nil array element`. v1 dropped it from XML and binary output, which moved the elements after it, and wrote an empty element in OpenStep and GNUstep, `(a,,b,)`, which `plutil` rejects. Remove nil elements before encoding if dropping them is what you want.
 - A nil value in a map is an error, `plist: cannot encode a nil map value for key "k"`. v1 left the key out. `plutil` rejects a null in both places as well.
 
+### Binary dates
+
+A binary date is a 64-bit float of seconds since 2001. v2 converts the whole seconds exactly and rounds only the fraction. v1 rounded the nanoseconds since 1970 first, so a date after the year 2116 could be written a microsecond early, `23:47:01` coming back as `23:47:00.999999046`. The bytes written for a date with a fraction of a second can differ from v1's in the last bit.
+
 ### OpenStep and GNUstep strings
 
 - U+0080 to U+00FF are written as `\U00XX` escapes. v1 wrote octal escapes, which `plutil` reads as other characters.

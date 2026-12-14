@@ -258,12 +258,8 @@ func (w *binaryWriter) writeReal(r *cfReal) {
 }
 
 func (w *binaryWriter) writeDate(t time.Time) {
-	seconds := float64(t.Unix()) + float64(t.Nanosecond())/float64(time.Second)
-	// UnixNano overflows outside the years 1678 to 2262; inside them it keeps the output of earlier releases.
-	if nano := t.UnixNano(); time.Unix(0, nano).Equal(t) {
-		seconds = float64(nano) / float64(time.Second)
-	}
-	seconds -= appleEpochOffset
+	// The whole seconds convert exactly, so only the fraction is rounded, and only once.
+	seconds := float64(t.Unix()-appleEpochOffset) + float64(t.Nanosecond())/float64(time.Second)
 
 	w.writeByte(markerDate | 0x3)
 	w.writeSizedInt(math.Float64bits(seconds), 8)
