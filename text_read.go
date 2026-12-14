@@ -458,7 +458,7 @@ func (p *textParser) parseGNUstepValue() cfValue {
 		p.failf("invalid GNUstep extended value")
 	}
 	if typ != 'I' && typ != 'R' && typ != 'B' && typ != 'D' {
-		p.failf("unknown GNUstep extended value type `" + string(typ) + "'")
+		p.failf("unknown GNUstep extended value type `%c'", typ)
 	}
 
 	if p.peek() == '"' {
@@ -498,7 +498,7 @@ func (p *textParser) parseGNUstepValue() cfValue {
 	default: // 'D'
 		t, err := time.Parse(textDateLayout, v)
 		if err != nil {
-			p.failf(err.Error())
+			p.failf("%v", err)
 		}
 		return cfDate(t.In(time.UTC))
 	}
@@ -520,7 +520,7 @@ func (p *textParser) parseGNUstepBase64() cfData {
 	// Dropping the other characters is what NSDataBase64DecodingIgnoreUnknownCharacters does.
 	data, err := base64.StdEncoding.DecodeString(strings.Map(base64Set.filter, v))
 	if err != nil {
-		p.failf("invalid GNUstep base64 data: " + err.Error())
+		p.failf("invalid GNUstep base64 data: %v", err)
 	}
 	return cfData(data)
 }

@@ -3,6 +3,7 @@ package plist
 import (
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -151,6 +152,22 @@ func TestTextSurrogatePairEscapes(t *testing.T) {
 		var got string
 		if err := Unmarshal([]byte(tc.document), &got); err != nil || got != tc.want {
 			t.Errorf("%s: decoded %q with error %v, want %q", tc.document, got, err, tc.want)
+		}
+	}
+}
+
+func TestTextErrorsKeepPercentSigns(t *testing.T) {
+	tests := []struct {
+		document string
+		want     string
+	}{
+		{`<*%5>`, "type `%'"},
+		{`<*D2001-01-01 %>`, `"2001-01-01 %"`},
+	}
+	for _, tc := range tests {
+		var v any
+		if err := Unmarshal([]byte(tc.document), &v); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: error %v, want one that contains %s", tc.document, err, tc.want)
 		}
 	}
 }
