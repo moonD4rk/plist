@@ -153,6 +153,8 @@ These documents are now a `*SyntaxError`:
 - a 128-bit integer outside the range -2^63 to 2^64-1. v1 kept its low 64 bits, so an integer with a high half of 1 and a low half of 5 was read as 5;
 - a date that is not a number, is infinite, or lies more than 2^62 seconds from 2001. v1 returned a date that depended on the processor: 1970 on arm64 and a year 290 million years away on amd64.
 
+A byte above 0x7F in a binary string that is marked as ASCII is read as ISO 8859-1, as CoreFoundation reads it, so the byte 0xE9 is `é`. v1 returned the bytes as they were, which made a string that is not valid UTF-8, unless the writer had put UTF-8 there against the format: such a string now reads as two characters for each of its non-ASCII ones, as it does in `plutil`.
+
 The fraction of a second of a binary date is now read exactly as stored. v1 added the seconds between 1970 and 2001 to it first, in floating point, which could move the result by up to 119 nanoseconds.
 
 ### UIDs

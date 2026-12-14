@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func int128Bplist(hi, lo uint64) []byte {
@@ -531,5 +532,34 @@ func TestBplistDateRoundTrip(t *testing.T) {
 	marshalThenUnmarshal(t, want, FormatBinary, &got)
 	if diff := got.Sub(want); diff < -120 || diff > 120 {
 		t.Errorf("decoded %v, which is %v from %v", got.Format(time.RFC3339Nano), diff, want.Format(time.RFC3339Nano))
+	}
+}
+
+func TestBplistASCIIStringWithHighBytes(t *testing.T) {
+	tests := map[string]string{
+		"caf\xe9":               "caf\u00e9",
+		"\x80\xff":              "\u0080\u00ff",
+		"caf\xc3\xa9":           "caf\u00c3\u00a9",
+		"plain":                 "plain",
+		"":                      "",
+		"a\x00b":                "a\x00b",
+		"\xa0 nbsp, \xd7, \xf7": "\u00a0 nbsp, \u00d7, \u00f7",
+	}
+	for raw, want := range tests {
+		object := append([]byte{markerASCII | 0xF, markerInt, byte(len(raw))}, raw...)
+		var got string
+		if err := Unmarshal(singleObjectBplist(object...), &got); err != nil || got != want {
+			t.Errorf("%q: decoded %q with error %v, want %q", raw, got, err, want)
+		}
+		if !utf8.ValidString(got) {
+			t.Errorf("%q: decoded %q, which is not valid UTF-8", raw, got)
+		}
+	}
+
+	key := append([]byte{markerASCII | 2}, "k\xe9"...)
+	document := assembleBplist([][]byte{{markerDict | 1, 0, 1, 0, 2}, key, {markerTrue}}, sequentialIDs(3))
+	var dict map[string]bool
+	if err := Unmarshal(document, &dict); err != nil || !dict["k\u00e9"] {
+		t.Errorf("dictionary key: decoded %v with error %v", dict, err)
 	}
 }

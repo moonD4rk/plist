@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // The high four bits of the byte an object starts with say what the object is.
@@ -388,7 +389,22 @@ func (p *binaryParser) readASCII(off uint64) string {
 	}
 
 	p.charge(count)
-	return string(p.buffer[start : start+count])
+	text := p.buffer[start : start+count]
+	for _, c := range text {
+		if c >= utf8.RuneSelf {
+			return decodeLatin1(text)
+		}
+	}
+	return string(text)
+}
+
+// CoreFoundation reads the bytes above 0x7F of a string marked as ASCII as ISO 8859-1.
+func decodeLatin1(text []byte) string {
+	runes := make([]rune, len(text))
+	for i, c := range text {
+		runes[i] = rune(c)
+	}
+	return string(runes)
 }
 
 func (p *binaryParser) readUTF16(off uint64) string {
