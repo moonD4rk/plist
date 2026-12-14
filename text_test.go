@@ -1,6 +1,7 @@
 package plist
 
 import (
+	"bytes"
 	"math"
 	"reflect"
 	"strings"
@@ -219,6 +220,15 @@ func TestTextWhiteSpace(t *testing.T) {
 		var got []string
 		if err := Unmarshal([]byte(document), &got); err != nil || !reflect.DeepEqual(got, []string{"a", "b"}) {
 			t.Errorf("Unmarshal(%q) = %q with error %v, want [a b]", document, got, err)
+		}
+	}
+}
+
+func TestTextDataWhiteSpace(t *testing.T) {
+	for _, document := range []string{"<0a0b>", "<0a 0b>", "< 0a\n0b\t>", "<0a\u20280b>"} {
+		var got []byte
+		if err := Unmarshal([]byte(document), &got); err != nil || !bytes.Equal(got, []byte{0x0a, 0x0b}) {
+			t.Errorf("Unmarshal(%q) = %x with error %v, want 0a0b", document, got, err)
 		}
 	}
 }

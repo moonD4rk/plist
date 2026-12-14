@@ -56,6 +56,8 @@ var InvalidTextPlists = []struct {
 	{"Unquoted CJK key", "{\u65e5 = a;}"},
 	{"Backspace between elements", "(a,\bb)"},
 	{"Backspace before the document", "\b(a)"},
+	{"White space inside a byte of data", "<0 a>"},
+	{"Line break inside a byte of data", "<0a0\nb>"},
 	{"Array without commas", "(a b)"},
 	{"Array that starts with a comma", "(,a)"},
 	{"Array with two commas in a row", "(a,,b)"},

@@ -546,6 +546,9 @@ func (p *textParser) parseHexData() cfData {
 			return cfData(data)
 		case ' ', '\t', '\n', '\r', '\u2028', '\u2029':
 			// Apple and GNUstep allow white space only between pairs of digits.
+			if digits%2 == 1 {
+				p.failf("white space between the two hex digits of a byte in data")
+			}
 			continue
 		}
 

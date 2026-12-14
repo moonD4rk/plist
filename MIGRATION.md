@@ -118,6 +118,7 @@ These documents are now a `*SyntaxError`, as they are for CoreFoundation and for
 - an array whose elements are not separated by exactly one comma: `(a b)`, `(,a)` and `(a,,b)`. v1 read all three. A comma after the last element, as in `(a,b,)`, is still accepted;
 - a document that is not valid UTF-8. v1 returned the invalid bytes in its strings;
 - a backspace character between values, which v1 skipped as white space;
+- white space between the two hex digits of a byte of data, as in `<0 a>`. Between bytes it is still accepted;
 - a string outside quotes that has a character above U+00FF in it, such as `(日本)`. v1 rejected only U+0080 to U+00FF there. Quoted, any character is accepted.
 
 ### OpenStep and GNUstep text
