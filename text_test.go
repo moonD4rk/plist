@@ -189,3 +189,18 @@ func TestTextArrayCommas(t *testing.T) {
 		}
 	}
 }
+
+func TestTextNonASCIIStrings(t *testing.T) {
+	documents := map[string]string{
+		"(\"caf\u00e9 \u65e5\u672c \U0001F600\")":        "caf\u00e9 \u65e5\u672c \U0001F600",
+		"\xEF\xBB\xBF(\"caf\u00e9\")":                    "caf\u00e9",
+		"/* \u65e5\u672c */ (a) // \u00e9":               "a",
+		"\xFF\xFE(\x00\"\x00\xe5\x65\x2c\x67\"\x00)\x00": "\u65e5\u672c",
+	}
+	for document, want := range documents {
+		var got []string
+		if err := Unmarshal([]byte(document), &got); err != nil || len(got) != 1 || got[0] != want {
+			t.Errorf("Unmarshal(%q) = %q with error %v, want [%q]", document, got, err, want)
+		}
+	}
+}

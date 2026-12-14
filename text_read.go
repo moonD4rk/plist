@@ -105,9 +105,8 @@ func decodeUTF16(b []byte, order binary.ByteOrder) (string, error) {
 
 func decodeTextInput(b []byte) (string, error) {
 	if len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
-		return string(b[3:]), nil
-	}
-	if len(b) >= 2 {
+		b = b[3:]
+	} else if len(b) >= 2 {
 		switch {
 		// Big-endian: the byte order mark FE FF, or a first character below U+0100.
 		case b[0] == 0xFE && b[1] == 0xFF:
@@ -120,6 +119,9 @@ func decodeTextInput(b []byte) (string, error) {
 		case b[0] != 0 && b[1] == 0:
 			return decodeUTF16(b, binary.LittleEndian)
 		}
+	}
+	if !utf8.Valid(b) {
+		return "", errors.New("invalid UTF-8")
 	}
 	return string(b), nil
 }
@@ -372,8 +374,11 @@ func (p *textParser) parseQuotedString() cfString {
 	}
 }
 
+// parseUnquotedString reads a string of the ASCII characters that need no quotes.
 func (p *textParser) parseUnquotedString() cfString {
-	p.scanUntilIn(&gnustepQuoted)
+	for r := p.next(); r != eof && r < utf8.RuneSelf && !gnustepQuoted.containsByte(byte(r)); r = p.next() {
+	}
+	p.backup()
 	s := p.emit()
 	if s == "" {
 		p.failf("invalid unquoted string (found an unquoted character that should be quoted?)")
