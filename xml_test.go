@@ -30,6 +30,11 @@ var InvalidXMLPlists = []struct {
 	{"truncated array tag", "<plist><array>"},
 	{"self-closing empty plist", "<plist/>"},
 	{"truncated XML", "<pl"},
+	{"unclosed true tag", "<plist><true>"},
+	{"unclosed false tag in plist", "<plist><false></plist>"},
+	{"unclosed plist tag", "<plist><true/>"},
+	{"truncated plist end tag", "<plist><true/></plist"},
+	{"unclosed root tag", "<true>"},
 	{"binary plist magic as XML", "bplist00"},
 }
 

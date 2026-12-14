@@ -145,7 +145,8 @@ func startsWithTag(data []byte) bool {
 //
 // Unmarshal recognizes a binary property list by its magic number. It reads a document as XML if the
 // first character after an optional byte order mark and white space is '<', and as OpenStep or GNUstep
-// text otherwise, or if the first XML element is not one a property list has.
+// text otherwise, or if the first XML element is not one a property list has. An XML document is not
+// well-formed if it ends before its root element closes.
 //
 // Unmarshal returns a *SyntaxError for a document that is not a well-formed property list, and an
 // *UnmarshalTypeError for a value that does not fit the Go value that takes its place: a value of

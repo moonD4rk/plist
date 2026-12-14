@@ -96,7 +96,9 @@ func (p *xmlParser) parseElement(element xml.StartElement) cfValue {
 	case xmlRealTag:
 		return &cfReal{value: must(strconv.ParseFloat(p.text(&element), 64))}
 	case xmlTrueTag, xmlFalseTag:
-		_ = p.decoder.Skip()
+		if err := p.decoder.Skip(); err != nil {
+			panic(err)
+		}
 		return cfBool(element.Name.Local == xmlTrueTag)
 	case xmlDateTag:
 		return cfDate(must(time.ParseInLocation(time.RFC3339, p.text(&element), time.UTC)))
@@ -123,7 +125,22 @@ func (p *xmlParser) parsePlist() cfValue {
 				panic(errors.New("invalid empty <plist/>"))
 			}
 		case xml.StartElement:
-			return p.parseElement(token)
+			value := p.parseElement(token)
+			p.parsePlistEnd()
+			return value
+		}
+	}
+}
+
+func (p *xmlParser) parsePlistEnd() {
+	for {
+		switch p.nextToken().(type) {
+		case xml.EndElement:
+			return
+		case xml.StartElement:
+			if err := p.decoder.Skip(); err != nil {
+				panic(err)
+			}
 		}
 	}
 }
