@@ -122,9 +122,24 @@ type Example struct {
 }
 ```
 
+## Errors
+
+```go
+var syntaxErr *plist.SyntaxError
+var typeErr *plist.UnmarshalTypeError
+switch {
+case errors.As(err, &syntaxErr):
+    // A malformed document; syntaxErr.Format is the format it was read as.
+case errors.As(err, &typeErr):
+    // A value that does not fit its Go type, such as a string decoded into an int.
+case errors.Is(err, plist.ErrLimitExceeded):
+    // A document that nests too deeply or expands to too many values.
+}
+```
+
 ## Decoding limits
 
-`Unmarshal` and `Decoder.Decode` return an error for a document that asks for an unreasonable amount of work:
+`Unmarshal` and `Decoder.Decode` return an error that wraps `plist.ErrLimitExceeded` for a document that asks for an unreasonable amount of work:
 
 - Containers nested deeper than about 128 levels.
 - A binary property list that exceeds its budget, the larger of its size in bytes and 524,288. Reading its objects may not take more object references and bytes of strings and data than the budget, which happens only when objects overlap, and it may not expand to more values than the budget once every reference to a shared object is followed. A binary property list that shares no containers never reaches the budget.
@@ -135,7 +150,7 @@ This fork modernizes [howett.net/plist](https://pkg.go.dev/howett.net/plist) for
 
 - **Go 1.20 minimum** - updated from Go 1.12
 - **Zero dependencies** - removed `go-flags` and `yaml.v3` (CLI tools removed)
-- **Modern Go idioms** - `any` instead of `interface{}`, `//go:build` tags, `unsafe.String` instead of deprecated `reflect.StringHeader`
+- **Modern Go idioms** - `any` instead of `interface{}`, `//go:build` tags, no `unsafe`
 - **Deprecated APIs removed** - replaced `io/ioutil` with `io`/`os` equivalents
 - **Performance improvements** - `strings.Builder` for text format encoding
 - **Bug fixes** - empty `<plist/>` now correctly returns an error; stronger test assertions

@@ -1,6 +1,7 @@
 package plist
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -57,6 +58,13 @@ func addDocumentSeeds(f *testing.F, format Format) {
 func fuzzUnmarshal(t *testing.T, data []byte) {
 	if len(data) > fuzzMaxInputSize {
 		t.Skip()
+	}
+	var value any
+	if err := Unmarshal(data, &value); err != nil {
+		var syntaxErr *SyntaxError
+		if !errors.As(err, &syntaxErr) && !errors.Is(err, ErrLimitExceeded) {
+			t.Fatalf("Unmarshal into any: %v is neither a SyntaxError nor a limit error", err)
+		}
 	}
 	for _, target := range fuzzDecodeTargets() {
 		_ = Unmarshal(data, target)

@@ -133,7 +133,7 @@ func (p *textParser) parseDocument() (root cfValue, parseError error) {
 			if !ok {
 				panic(r)
 			}
-			parseError = syntaxError{"text", err}
+			parseError = wrapSyntaxError(p.format, err)
 		}
 	}()
 

@@ -1,12 +1,21 @@
 package plist
 
 import (
+	"errors"
 	"runtime"
 	"strings"
 	"testing"
 )
 
 // Depth tests nest past maxParseDepth but not deep enough to overflow, so they check for the depth error.
+
+func checkLimitError(t *testing.T, err error, want limitError) {
+	t.Helper()
+	var syntaxErr *SyntaxError
+	if err == nil || err.Error() != string(want) || !errors.Is(err, ErrLimitExceeded) || errors.As(err, &syntaxErr) {
+		t.Fatalf("error %v, want %q wrapping ErrLimitExceeded", err, want)
+	}
+}
 
 func TestXMLPlistDepthLimit(t *testing.T) {
 	const n = maxParseDepth + 50
@@ -23,12 +32,7 @@ func TestXMLPlistDepthLimit(t *testing.T) {
 
 	var out any
 	err := Unmarshal([]byte(b.String()), &out)
-	if err == nil {
-		t.Fatal("expected a parse error for deeply nested XML plist, got nil")
-	}
-	if !strings.Contains(err.Error(), errMaxDepthExceeded.Error()) {
-		t.Fatalf("expected max-depth error, got: %v", err)
-	}
+	checkLimitError(t, err, errMaxDepthExceeded)
 }
 
 func TestTextPlistDepthLimit(t *testing.T) {
@@ -45,12 +49,7 @@ func TestTextPlistDepthLimit(t *testing.T) {
 
 	var out any
 	err := Unmarshal([]byte(b.String()), &out)
-	if err == nil {
-		t.Fatal("expected a parse error for deeply nested text plist, got nil")
-	}
-	if !strings.Contains(err.Error(), errMaxDepthExceeded.Error()) {
-		t.Fatalf("expected max-depth error, got: %v", err)
-	}
+	checkLimitError(t, err, errMaxDepthExceeded)
 }
 
 // buildDeepBplist constructs a binary plist whose top object is a chain of
@@ -108,12 +107,7 @@ func TestBplistDepthLimit(t *testing.T) {
 
 	var out any
 	err := Unmarshal(data, &out)
-	if err == nil {
-		t.Fatal("expected a parse error for deeply nested binary plist, got nil")
-	}
-	if !strings.Contains(err.Error(), errMaxDepthExceeded.Error()) {
-		t.Fatalf("expected max-depth error, got: %v", err)
-	}
+	checkLimitError(t, err, errMaxDepthExceeded)
 }
 
 // TestBplistTruncatedOffset confirms the bounds checks convert a crafted
@@ -246,7 +240,7 @@ func TestBplistValueBudget(t *testing.T) {
 	tests := []struct {
 		name string
 		data []byte
-		want error
+		want limitError
 	}{
 		{"two references per level", doublingBplist(21), errTooManyValues},
 		{"object IDs sharing one encoding", overlappingBplist(2000), errTooManyValues},
@@ -259,13 +253,7 @@ func TestBplistValueBudget(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			var out any
-			err := Unmarshal(tc.data, &out)
-			if err == nil {
-				t.Fatalf("Unmarshal of %d bytes succeeded, want %q", len(tc.data), tc.want)
-			}
-			if !strings.Contains(err.Error(), tc.want.Error()) {
-				t.Fatalf("Unmarshal error = %q, want %q", err, tc.want)
-			}
+			checkLimitError(t, Unmarshal(tc.data, &out), tc.want)
 		})
 	}
 }

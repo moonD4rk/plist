@@ -146,12 +146,15 @@ func startsWithTag(data []byte) bool {
 // first character after an optional byte order mark and white space is '<', and as OpenStep or GNUstep
 // text otherwise, or if the first XML element is not one a property list has.
 //
-// Unmarshal limits the work a document can ask for. Containers nested deeper than about 128 levels are
-// an error. A binary property list has a budget, the larger of its size in bytes and 524288. It is an
-// error if reading its objects takes more object references and bytes of strings and data than the
-// budget, which happens only when objects overlap, or if it expands to more values than the budget
-// once every reference to a shared object is followed. A binary property list that shares no
-// containers stays within the budget whatever its size.
+// Unmarshal returns a *SyntaxError for a document that is not a well-formed property list, and an
+// *UnmarshalTypeError for a value that does not fit the Go value that takes its place.
+//
+// Unmarshal limits the work a document can ask for, and the error for a document over a limit wraps
+// ErrLimitExceeded. Containers nested deeper than about 128 levels are over the limit. A binary property
+// list has a budget, the larger of its size in bytes and 524288. It is over the limit if reading its
+// objects takes more object references and bytes of strings and data than the budget, which happens only
+// when objects overlap, or if it expands to more values than the budget once every reference to a shared
+// object is followed. A binary property list that shares no containers stays within the budget whatever its size.
 func Unmarshal(data []byte, v any) error {
 	var d Decoder
 	return d.decode(data, v)
@@ -256,7 +259,7 @@ func (d *Decoder) unmarshalCoerced(s string, dst reflect.Value) {
 		}
 		fallthrough
 	default:
-		panic(&unmarshalTypeError{dst.Type(), "string"})
+		panic(&UnmarshalTypeError{Value: "string", Type: dst.Type()})
 	}
 }
 
@@ -281,7 +284,7 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 		return
 	}
 
-	incompatibleTypeError := &unmarshalTypeError{dst.Type(), src.typeName()}
+	incompatibleTypeError := &UnmarshalTypeError{Value: src.typeName(), Type: dst.Type()}
 
 	if u, ok := implementation[Unmarshaler](dst); ok {
 		d.unmarshalUnmarshaler(src, u)
@@ -407,7 +410,7 @@ func (d *Decoder) unmarshalArray(a *cfArray, dst reflect.Value) {
 			panic(fmt.Errorf("plist: attempted to unmarshal %d values into an array of size %d", len(a.values), dst.Cap()))
 		}
 	default:
-		panic(&unmarshalTypeError{dst.Type(), a.typeName()})
+		panic(&UnmarshalTypeError{Value: a.typeName(), Type: dst.Type()})
 	}
 
 	for _, value := range a.values {
@@ -457,7 +460,7 @@ func (d *Decoder) unmarshalDict(dict *cfDict, dst reflect.Value) {
 			dst.SetMapIndex(mapKey, mapElem)
 		}
 	default:
-		panic(&unmarshalTypeError{typ, dict.typeName()})
+		panic(&UnmarshalTypeError{Value: dict.typeName(), Type: typ})
 	}
 }
 

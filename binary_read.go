@@ -111,7 +111,7 @@ func (p *binaryParser) parseDocument() (root cfValue, parseError error) {
 				panic(r)
 			}
 
-			parseError = syntaxError{"binary", err}
+			parseError = wrapSyntaxError(FormatBinary, err)
 		}
 	}()
 
