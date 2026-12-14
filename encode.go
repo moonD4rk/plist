@@ -116,9 +116,9 @@ func (e *Encoder) Encode(v any) (err error) {
 // Pointer values encode as the value pointed to.
 //
 // Channel, complex, function and unsafe.Pointer values cannot be encoded, and neither can a value held in an
-// interface type that has methods. Any attempt to do so causes Marshal to return an error.
-// Marshal returns the error of a MarshalPlist or MarshalText method as it is, and does not recover a
-// panic in one.
+// interface type that has methods, other than a nil pointer. Any attempt to do so causes Marshal to return
+// an error. Marshal returns the error of a MarshalPlist or MarshalText method as it is, and does not recover
+// a panic in one.
 //
 // Marshal does not detect cyclic data structures. Encoding one recurses until the program runs out of stack.
 func Marshal(v any, format Format) ([]byte, error) {
