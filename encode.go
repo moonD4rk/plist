@@ -91,9 +91,9 @@ func (e *Encoder) Encode(v any) (err error) {
 // represent when the format is XML: U+FFFE, U+FFFF, and the control characters below U+0020 other than
 // tab, line feed and carriage return.
 //
-// time.Time values are encoded as dates and UID values as UIDs. A UID above math.MaxUint32 is an error. A struct that embeds a time.Time is not a
-// time.Time: it is encoded as the string its promoted MarshalText method returns, and a date cannot be
-// decoded into it.
+// time.Time values are encoded as dates and UID values as UIDs. A UID above math.MaxUint32 is an error.
+// A struct that embeds a time.Time is not a time.Time: it is encoded as the string its promoted MarshalText
+// method returns, and a date cannot be decoded into it.
 //
 // A value that implements Marshaler is encoded as the value its MarshalPlist method returns.
 // Otherwise, a value that implements encoding.TextMarshaler is encoded as the string its MarshalText method returns.

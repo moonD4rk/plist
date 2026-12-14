@@ -91,7 +91,7 @@ func TestVariousIllegalXMLPlists(t *testing.T) {
 	// The XML parser leaves these to the text parser, as it finds no element in them.
 	declined := map[string]bool{"truncated XML": true, "binary plist magic as XML": true}
 	for _, document := range []string{"<x:plist><true/></x:plist>", "</plist>", "<html></html>"} {
-		if _, err := newXMLParser([]byte(document)).parseDocument(); err != (notXMLError{}) {
+		if _, err := newXMLParser([]byte(document)).parseDocument(); !errors.Is(err, notXMLError{}) {
 			t.Errorf("error for %q is %v, want the XML parser to decline it", document, err)
 		}
 	}

@@ -192,10 +192,7 @@ func (d *Decoder) unmarshalInto(src cfValue, v any) {
 	d.unmarshal(src, target)
 }
 
-var (
-	uidType    = reflect.TypeOf(UID(0))
-	stringType = reflect.TypeOf("")
-)
+var uidType = reflect.TypeOf(UID(0))
 
 func isEmptyInterface(v reflect.Value) bool {
 	return v.Kind() == reflect.Interface && v.NumMethod() == 0

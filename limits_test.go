@@ -406,8 +406,8 @@ func TestSharedStringIsCopiedOnceForUnmarshalText(t *testing.T) {
 	}
 }
 
-func nestedXML(open, close string, depth int) []byte {
-	return []byte("<plist>" + strings.Repeat(open, depth) + "<true/>" + strings.Repeat(close, depth) + "</plist>")
+func nestedXML(opening, closing string, depth int) []byte {
+	return []byte("<plist>" + strings.Repeat(opening, depth) + "<true/>" + strings.Repeat(closing, depth) + "</plist>")
 }
 
 func TestDepthLimitCountsContainersInEveryFormat(t *testing.T) {

@@ -661,7 +661,7 @@ func TestMarshalIndirectionCycles(t *testing.T) {
 
 type flagByte uint8
 
-func (f flagByte) MarshalText() ([]byte, error) { return []byte(fmt.Sprintf("flag-%d", uint8(f))), nil }
+func (f flagByte) MarshalText() ([]byte, error) { return fmt.Appendf(nil, "flag-%d", uint8(f)), nil }
 
 func (f *flagByte) UnmarshalText(text []byte) error {
 	_, err := fmt.Sscanf(string(text), "flag-%d", (*uint8)(f))

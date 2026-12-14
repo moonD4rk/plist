@@ -143,14 +143,14 @@ func requireWhiteSpace(text []byte) {
 // text returns the content of the element that was just opened, up to its end tag. Like CoreFoundation,
 // it takes text and CDATA sections only: a comment, a processing instruction or a child element is an error.
 func (p *xmlParser) text(element string) string {
-	var text string
+	var text strings.Builder
 	for {
 		switch token := p.nextToken().(type) {
 		case xml.CharData:
-			text += string(token)
+			text.Write(token)
 		case xml.EndElement:
 			requireEndOf(element, token)
-			return text
+			return text.String()
 		default:
 			panic(fmt.Errorf("unexpected markup in <%s>", element))
 		}
