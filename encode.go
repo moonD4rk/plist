@@ -11,11 +11,6 @@ import (
 	"time"
 )
 
-type documentWriter interface {
-	writeDocument(cfValue)
-	Indent(string)
-}
-
 // An Encoder writes a property list to an output stream.
 type Encoder struct {
 	writer io.Writer
@@ -47,19 +42,16 @@ func (e *Encoder) Encode(v any) (err error) {
 		panic(errors.New("plist: no root element to encode"))
 	}
 
-	var g documentWriter
 	switch e.format {
 	case XMLFormat:
-		g = newXMLWriter(e.writer)
+		newXMLWriter(e.writer, e.indent).writeDocument(root)
 	case BinaryFormat, AutomaticFormat:
-		g = newBinaryWriter(e.writer)
+		newBinaryWriter(e.writer).writeDocument(root)
 	case OpenStepFormat, GNUStepFormat:
-		g = newTextWriter(e.writer, e.format)
+		newTextWriter(e.writer, e.format, e.indent).writeDocument(root)
 	default:
 		panic(fmt.Errorf("plist: invalid encoding format %d", e.format))
 	}
-	g.Indent(e.indent)
-	g.writeDocument(root)
 	return err
 }
 

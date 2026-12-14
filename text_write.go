@@ -8,10 +8,17 @@ import (
 	"time"
 )
 
+// openstepQuoted holds every byte but the letters, the digits, '$' and '/', which OpenStep text leaves unquoted.
+var openstepQuoted = byteSet{
+	0xfc007fefffffffff,
+	0xf8000001f8000001,
+	0xffffffffffffffff,
+	0xffffffffffffffff,
+}
+
 type textWriter struct {
 	out    io.Writer
 	format int
-
 	quoted *byteSet
 
 	indent string
@@ -20,50 +27,68 @@ type textWriter struct {
 	keyValueSep, entrySep, elementSep []byte
 }
 
-var (
-	textDateLayout = "2006-01-02 15:04:05 -0700"
-	padding        = "0000"
-)
-
-func (w *textWriter) writeDocument(pval cfValue) {
-	w.writeValue(pval)
+func newTextWriter(w io.Writer, format int, indent string) *textWriter {
+	quoted := &openstepQuoted
+	if format == GNUStepFormat {
+		quoted = &gnustepQuoted
+	}
+	keyValueSep := []byte(`=`)
+	if indent != "" {
+		keyValueSep = []byte(` = `)
+	}
+	return &textWriter{
+		out:         w,
+		format:      format,
+		quoted:      quoted,
+		indent:      indent,
+		keyValueSep: keyValueSep,
+		entrySep:    []byte(`;`),
+		elementSep:  []byte(`,`),
+	}
 }
 
-func (w *textWriter) quote(str string) string {
-	if str == "" {
+func (w *textWriter) write(b []byte) {
+	if _, err := w.out.Write(b); err != nil {
+		panic(err)
+	}
+}
+
+func (w *textWriter) writeString(s string) {
+	w.write([]byte(s))
+}
+
+func (w *textWriter) writeDocument(root cfValue) {
+	w.writeValue(root)
+}
+
+func (w *textWriter) quote(s string) string {
+	if s == "" {
 		return `""`
 	}
 	var b strings.Builder
-	b.Grow(len(str))
+	b.Grow(len(s))
 	// Unquoted, either prefix would start a comment.
-	quot := strings.HasPrefix(str, "//") || strings.HasPrefix(str, "/*")
-	for _, r := range str {
+	needsQuotes := strings.HasPrefix(s, "//") || strings.HasPrefix(s, "/*")
+	for _, r := range s {
 		switch {
 		case r > 0xFF:
-			quot = true
+			needsQuotes = true
+			// Runes above U+FFFF get more than four digits, which the text parser does not read back.
 			b.WriteString(`\U`)
-			us := strconv.FormatInt(int64(r), 16)
-			// Pad to >=4 hex digits without slicing a fixed-width string (the old
-			// padding[len(us):] panicked on astral runes >= U+10000). NB: a single
-			// 5-6 digit \U is not a faithful OpenStep/GNUStep escape — that format
-			// encodes UTF-16 code units, so astral runes need a surrogate pair, and
-			// this package's text parser reads only 4 hex digits. Such runes do NOT
-			// round-trip through OpenStep/GNUStep (they do through XML/Binary); this
-			// branch only guarantees Marshal no longer panics. See TestAstralRuneMarshal.
-			for i := len(us); i < 4; i++ {
+			digits := strconv.FormatInt(int64(r), 16)
+			for i := len(digits); i < 4; i++ {
 				b.WriteByte('0')
 			}
-			b.WriteString(us)
+			b.WriteString(digits)
 		case r > 0x7F:
-			quot = true
+			needsQuotes = true
+			// Always three octal digits for U+0080 to U+00FF.
 			b.WriteByte('\\')
-			us := strconv.FormatInt(int64(r), 8)
-			b.WriteString(padding[1+len(us):])
-			b.WriteString(us)
+			b.WriteString(strconv.FormatInt(int64(r), 8))
 		default:
-			c := uint8(r)
+			c := byte(r)
 			if w.quoted.containsByte(c) {
-				quot = true
+				needsQuotes = true
 			}
 
 			switch c {
@@ -79,187 +104,145 @@ func (w *textWriter) quote(str string) string {
 				b.WriteString(`\\`)
 			case '"':
 				b.WriteString(`\"`)
-			case '\t', '\r', '\n':
-				fallthrough
 			default:
 				b.WriteByte(c)
 			}
 		}
 	}
-	if quot {
+	if needsQuotes {
 		return `"` + b.String() + `"`
 	}
 	return b.String()
 }
 
-func (w *textWriter) deltaIndent(depthDelta int) {
-	if depthDelta < 0 {
-		w.depth--
-	} else if depthDelta > 0 {
-		w.depth++
-	}
-}
-
 func (w *textWriter) writeIndent() {
-	if len(w.indent) == 0 {
+	if w.indent == "" {
 		return
 	}
-	if len(w.indent) > 0 {
-		w.out.Write([]byte("\n"))
-		for i := 0; i < w.depth; i++ {
-			io.WriteString(w.out, w.indent)
-		}
+	w.writeString("\n")
+	for i := 0; i < w.depth; i++ {
+		w.writeString(w.indent)
 	}
 }
 
-func (w *textWriter) writeValue(pval cfValue) {
-	if pval == nil {
-		return
-	}
-
-	switch pval := pval.(type) {
+func (w *textWriter) writeValue(value cfValue) {
+	switch value := value.(type) {
 	case *cfDict:
-		pval.sort()
-		w.out.Write([]byte(`{`))
-		w.deltaIndent(1)
-		for i, k := range pval.keys {
-			w.writeIndent()
-			io.WriteString(w.out, w.quote(k))
-			w.out.Write(w.keyValueSep)
-			w.writeValue(pval.values[i])
-			w.out.Write(w.entrySep)
-		}
-		w.deltaIndent(-1)
-		w.writeIndent()
-		w.out.Write([]byte(`}`))
+		w.writeDict(value)
 	case *cfArray:
-		w.out.Write([]byte(`(`))
-		w.deltaIndent(1)
-		for _, v := range pval.values {
-			w.writeIndent()
-			w.writeValue(v)
-			w.out.Write(w.elementSep)
-		}
-		w.deltaIndent(-1)
-		w.writeIndent()
-		w.out.Write([]byte(`)`))
+		w.writeArray(value.values)
 	case cfString:
-		io.WriteString(w.out, w.quote(string(pval)))
+		w.writeString(w.quote(string(value)))
 	case *cfInteger:
-		if w.format == GNUStepFormat {
-			w.out.Write([]byte(`<*I`))
-		}
-		if pval.signed {
-			io.WriteString(w.out, strconv.FormatInt(int64(pval.value), 10))
-		} else {
-			io.WriteString(w.out, strconv.FormatUint(pval.value, 10))
-		}
-		if w.format == GNUStepFormat {
-			w.out.Write([]byte(`>`))
-		}
+		w.writeInteger(value)
 	case *cfReal:
-		// GNUstep does not differentiate between 32/64-bit floats.
-		num := strconv.FormatFloat(pval.value, 'g', -1, 64)
-		switch {
-		case w.format == GNUStepFormat:
-			io.WriteString(w.out, `<*R`+num+`>`)
-		case strings.Contains(num, "+"):
-			// CoreFoundation does not read + in an unquoted string.
-			io.WriteString(w.out, `"`+num+`"`)
-		default:
-			io.WriteString(w.out, num)
-		}
+		w.writeReal(value.value)
 	case cfBool:
-		if w.format == GNUStepFormat {
-			if pval {
-				w.out.Write([]byte(`<*BY>`))
-			} else {
-				w.out.Write([]byte(`<*BN>`))
-			}
-		} else {
-			if pval {
-				w.out.Write([]byte(`1`))
-			} else {
-				w.out.Write([]byte(`0`))
-			}
-		}
+		w.writeBool(bool(value))
 	case cfData:
-		var hexencoded [9]byte
-		var l int
-		asc := 9
-		hexencoded[8] = ' '
-
-		w.out.Write([]byte(`<`))
-		b := []byte(pval)
-		for i := 0; i < len(b); i += 4 {
-			l = i + 4
-			if l >= len(b) {
-				l = len(b)
-				// We no longer need the space - or the rest of the buffer.
-				// (we used >= above to get this part without another conditional :P)
-				asc = (l - i) * 2
-			}
-			// Fill the buffer (only up to 8 characters, to preserve the space we implicitly include
-			// at the end of every encode)
-			hex.Encode(hexencoded[:8], b[i:l])
-			w.out.Write(hexencoded[:asc])
-		}
-		w.out.Write([]byte(`>`))
+		w.writeData(value)
 	case cfDate:
-		if w.format == GNUStepFormat {
-			w.out.Write([]byte(`<*D`))
-			io.WriteString(w.out, time.Time(pval).In(time.UTC).Format(textDateLayout))
-			w.out.Write([]byte(`>`))
-		} else {
-			io.WriteString(w.out, w.quote(time.Time(pval).In(time.UTC).Format(textDateLayout)))
-		}
+		w.writeDate(time.Time(value))
 	case cfUID:
-		w.writeValue(pval.toDict())
+		w.writeValue(value.toDict())
 	}
 }
 
-func (w *textWriter) Indent(i string) {
-	w.indent = i
-	if i == "" {
-		w.keyValueSep = []byte(`=`)
-	} else {
-		// For pretty-printing
-		w.keyValueSep = []byte(` = `)
+func (w *textWriter) writeDict(dict *cfDict) {
+	dict.sort()
+	w.writeString("{")
+	w.depth++
+	for i, key := range dict.keys {
+		w.writeIndent()
+		w.writeString(w.quote(key))
+		w.write(w.keyValueSep)
+		w.writeValue(dict.values[i])
+		w.write(w.entrySep)
+	}
+	w.depth--
+	w.writeIndent()
+	w.writeString("}")
+}
+
+func (w *textWriter) writeArray(values []cfValue) {
+	w.writeString("(")
+	w.depth++
+	for _, value := range values {
+		w.writeIndent()
+		w.writeValue(value)
+		w.write(w.elementSep)
+	}
+	w.depth--
+	w.writeIndent()
+	w.writeString(")")
+}
+
+func (w *textWriter) writeInteger(n *cfInteger) {
+	text := strconv.FormatUint(n.value, 10)
+	if n.signed {
+		text = strconv.FormatInt(int64(n.value), 10)
+	}
+	if w.format == GNUStepFormat {
+		w.writeString("<*I")
+	}
+	w.writeString(text)
+	if w.format == GNUStepFormat {
+		w.writeString(">")
 	}
 }
 
-func newTextWriter(w io.Writer, format int) *textWriter {
-	table := &openstepQuoted
-	if format == GNUStepFormat {
-		table = &gnustepQuoted
-	}
-	return &textWriter{
-		out:         mustWriter{w},
-		format:      format,
-		quoted:      table,
-		keyValueSep: []byte(`=`),
-		elementSep:  []byte(`,`),
-		entrySep:    []byte(`;`),
+func (w *textWriter) writeReal(f float64) {
+	text := strconv.FormatFloat(f, 'g', -1, 64)
+	switch {
+	case w.format == GNUStepFormat:
+		w.writeString("<*R" + text + ">")
+	case strings.Contains(text, "+"):
+		// CoreFoundation does not read + in an unquoted string.
+		w.writeString(`"` + text + `"`)
+	default:
+		w.writeString(text)
 	}
 }
 
-// 7f instead of 3f in the top line: CFOldStylePlist.c says . is valid, but they quote it.
-// ef instead of 6f in the top line: ' will be quoted
-var openstepQuoted = byteSet{
-	0xfc007fefffffffff,
-	0xf8000001f8000001,
-	0xffffffffffffffff,
-	0xffffffffffffffff,
-}
-
-type mustWriter struct {
-	io.Writer
-}
-
-func (w mustWriter) Write(p []byte) (int, error) {
-	n, err := w.Writer.Write(p)
-	if err != nil {
-		panic(err)
+func (w *textWriter) writeBool(b bool) {
+	switch {
+	case w.format == GNUStepFormat && b:
+		w.writeString("<*BY>")
+	case w.format == GNUStepFormat:
+		w.writeString("<*BN>")
+	case b:
+		w.writeString("1")
+	default:
+		w.writeString("0")
 	}
-	return n, nil
+}
+
+// writeData writes groups of four bytes separated by spaces, as in <0fbd7798 8a>.
+func (w *textWriter) writeData(data []byte) {
+	var group [9]byte
+	group[8] = ' '
+
+	w.writeString("<")
+	for i := 0; i < len(data); i += 4 {
+		end := i + 4
+		size := len(group)
+		if end >= len(data) {
+			end = len(data)
+			size = (end - i) * 2
+		}
+		hex.Encode(group[:8], data[i:end])
+		w.write(group[:size])
+	}
+	w.writeString(">")
+}
+
+func (w *textWriter) writeDate(t time.Time) {
+	text := t.In(time.UTC).Format(textDateLayout)
+	if w.format == GNUStepFormat {
+		w.writeString("<*D")
+		w.writeString(text)
+		w.writeString(">")
+		return
+	}
+	w.writeString(w.quote(text))
 }

@@ -367,10 +367,6 @@ func (w *binaryWriter) writeArray(values []cfValue) {
 	}
 }
 
-func (w *binaryWriter) Indent(i string) {
-	// There's nothing to indent.
-}
-
 func newBinaryWriter(w io.Writer) *binaryWriter {
 	return &binaryWriter{out: w}
 }

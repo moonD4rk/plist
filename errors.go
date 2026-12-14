@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"strconv"
 )
 
 type unsupportedTypeError struct {
@@ -13,19 +12,6 @@ type unsupportedTypeError struct {
 
 func (u *unsupportedTypeError) Error() string {
 	return "plist: can't marshal value of type " + u.typ.String()
-}
-
-type notXMLError struct {
-	format string
-	err    error
-}
-
-func (e notXMLError) Error() string {
-	s := "plist: invalid " + e.format + " property list"
-	if e.err != nil {
-		s += ": " + e.err.Error()
-	}
-	return s
 }
 
 type syntaxError struct {
@@ -69,34 +55,12 @@ func (e *invalidTargetError) Error() string {
 
 var errNotSettable = errors.New("plist: decode target cannot be set")
 
-func mustParseInt(str string, base, bits int) int64 {
-	i, err := strconv.ParseInt(str, base, bits)
-	if err != nil {
-		panic(err)
-	}
-	return i
-}
+// errNotXML makes Decode read a document that only looked like XML as text.
+var errNotXML = errors.New("plist: not an XML property list")
 
-func mustParseUint(str string, base, bits int) uint64 {
-	i, err := strconv.ParseUint(str, base, bits)
+func must[T any](value T, err error) T {
 	if err != nil {
 		panic(err)
 	}
-	return i
-}
-
-func mustParseFloat(str string, bits int) float64 {
-	i, err := strconv.ParseFloat(str, bits)
-	if err != nil {
-		panic(err)
-	}
-	return i
-}
-
-func mustParseBool(str string) bool {
-	i, err := strconv.ParseBool(str)
-	if err != nil {
-		panic(err)
-	}
-	return i
+	return value
 }

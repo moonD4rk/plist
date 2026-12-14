@@ -7,231 +7,192 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
 
+const (
+	xmlArrayTag   = "array"
+	xmlDataTag    = "data"
+	xmlDateTag    = "date"
+	xmlDictTag    = "dict"
+	xmlFalseTag   = "false"
+	xmlIntegerTag = "integer"
+	xmlKeyTag     = "key"
+	xmlPlistTag   = "plist"
+	xmlRealTag    = "real"
+	xmlStringTag  = "string"
+	xmlTrueTag    = "true"
+)
+
+var base64Whitespace = strings.NewReplacer("\t", "", "\n", "", " ", "", "\r", "")
+
 type xmlParser struct {
-	reader             io.Reader
-	decoder            *xml.Decoder
-	whitespaceReplacer *strings.Replacer
-	ntags              int
-	depth              int // runzero patch: current container-nesting depth
+	decoder *xml.Decoder
+	depth   int
 }
 
-func (p *xmlParser) parseDocument() (pval cfValue, parseError error) {
+func newXMLParser(r io.Reader) *xmlParser {
+	return &xmlParser{decoder: xml.NewDecoder(r)}
+}
+
+func (p *xmlParser) parseDocument() (root cfValue, parseError error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(runtime.Error); ok {
 				panic(r)
 			}
-
 			err, ok := r.(error)
 			if !ok {
 				panic(r)
 			}
-
-			if _, ok = r.(notXMLError); ok {
+			if errors.Is(err, errNotXML) {
 				parseError = err
 			} else {
-				// Wrap all non-invalid-plist errors.
 				parseError = syntaxError{"XML", err}
 			}
 		}
 	}()
+
 	for {
-		if token, err := p.decoder.Token(); err == nil {
-			if element, ok := token.(xml.StartElement); ok {
-				pval = p.parseElement(element)
-				if p.ntags == 0 {
-					panic(notXMLError{"XML", errors.New("no elements encountered")})
-				}
-				return pval, parseError
-			}
-		} else {
-			// The first XML parse turned out to be invalid:
-			// we do not have an XML property list.
-			panic(notXMLError{"XML", err})
+		token, err := p.decoder.Token()
+		if err != nil {
+			return nil, errNotXML
+		}
+		if element, ok := token.(xml.StartElement); ok {
+			return p.parseElement(element), nil
 		}
 	}
 }
 
-//nolint:funlen // XML plist grammar is a centralized switch for readability.
+func (p *xmlParser) nextToken() xml.Token {
+	token, err := p.decoder.Token()
+	if err != nil {
+		panic(err)
+	}
+	return token
+}
+
+func (p *xmlParser) text(element *xml.StartElement) string {
+	var text xml.CharData
+	if err := p.decoder.DecodeElement(&text, element); err != nil {
+		panic(err)
+	}
+	return string(text)
+}
+
 func (p *xmlParser) parseElement(element xml.StartElement) cfValue {
-	// runzero patch: bound recursion depth so a deeply nested plist
-	// cannot overflow the goroutine stack (an unrecoverable fatal error).
 	p.depth++
 	if p.depth > maxParseDepth {
-		// NB: a plain error (not invalidPlistError) so decode.go treats this as
-		// a hard XML parse failure and does NOT retry with the text parser,
-		// which would otherwise re-walk the same hostile depth.
+		// Not errNotXML: the text parser would walk the same depth again.
 		panic(errMaxDepthExceeded)
 	}
 	defer func() { p.depth-- }()
 
-	var charData xml.CharData
 	switch element.Name.Local {
-	case "plist":
-		p.ntags++
-		for {
-			token, err := p.decoder.Token()
-			if err != nil {
-				panic(err)
-			}
-
-			if el, ok := token.(xml.EndElement); ok && el.Name.Local == "plist" {
-				break
-			}
-
-			if el, ok := token.(xml.StartElement); ok {
-				return p.parseElement(el)
-			}
-		}
-		panic(errors.New("invalid empty <plist/>"))
-	case "string":
-		p.ntags++
-		err := p.decoder.DecodeElement(&charData, &element)
-		if err != nil {
-			panic(err)
-		}
-
-		return cfString(charData)
-	case "integer":
-		p.ntags++
-		err := p.decoder.DecodeElement(&charData, &element)
-		if err != nil {
-			panic(err)
-		}
-
-		s := string(charData)
-		if len(s) == 0 {
-			panic(errors.New("invalid empty <integer/>"))
-		}
-
-		if s[0] == '-' {
-			s, base := hexOrDecimal(s[1:])
-			n := mustParseInt("-"+s, base, 64)
-			return &cfInteger{signed: true, value: uint64(n)}
-		}
-
-		s, base := hexOrDecimal(s)
-		n := mustParseUint(s, base, 64)
-		return &cfInteger{signed: false, value: n}
-	case "real":
-		p.ntags++
-		err := p.decoder.DecodeElement(&charData, &element)
-		if err != nil {
-			panic(err)
-		}
-
-		n := mustParseFloat(string(charData), 64)
-		return &cfReal{value: n}
-	case "true", "false":
-		p.ntags++
-		p.decoder.Skip()
-
-		b := element.Name.Local == "true"
-		return cfBool(b)
-	case "date":
-		p.ntags++
-		err := p.decoder.DecodeElement(&charData, &element)
-		if err != nil {
-			panic(err)
-		}
-
-		t, err := time.ParseInLocation(time.RFC3339, string(charData), time.UTC)
-		if err != nil {
-			panic(err)
-		}
-
-		return cfDate(t)
-	case "data":
-		p.ntags++
-		err := p.decoder.DecodeElement(&charData, &element)
-		if err != nil {
-			panic(err)
-		}
-
-		str := p.whitespaceReplacer.Replace(string(charData))
-
-		l := base64.StdEncoding.DecodedLen(len(str))
-		bytes := make([]uint8, l)
-		l, err = base64.StdEncoding.Decode(bytes, []byte(str))
-		if err != nil {
-			panic(err)
-		}
-
-		return cfData(bytes[:l])
-	case "dict":
-		p.ntags++
-		var key *string
-		var keys []string
-		var values []cfValue
-		for {
-			token, err := p.decoder.Token()
-			if err != nil {
-				panic(err)
-			}
-
-			if el, ok := token.(xml.EndElement); ok && el.Name.Local == "dict" {
-				if key != nil {
-					panic(errors.New("missing value in dictionary"))
-				}
-				break
-			}
-
-			if el, ok := token.(xml.StartElement); ok {
-				if el.Name.Local == "key" {
-					var k string
-					p.decoder.DecodeElement(&k, &el)
-					key = &k
-				} else {
-					if key == nil {
-						panic(errors.New("missing key in dictionary"))
-					}
-					keys = append(keys, *key)
-					values = append(values, p.parseElement(el))
-					key = nil
-				}
-			}
-		}
-
-		dict := &cfDict{keys: keys, values: values}
-		return dict.maybeUID(false)
-	case "array":
-		p.ntags++
-		var values []cfValue
-		for {
-			token, err := p.decoder.Token()
-			if err != nil {
-				panic(err)
-			}
-
-			if el, ok := token.(xml.EndElement); ok && el.Name.Local == "array" {
-				break
-			}
-
-			if el, ok := token.(xml.StartElement); ok {
-				values = append(values, p.parseElement(el))
-			}
-		}
-		return &cfArray{values}
+	case xmlPlistTag:
+		return p.parsePlist()
+	case xmlStringTag:
+		return cfString(p.text(&element))
+	case xmlIntegerTag:
+		return parseXMLInteger(p.text(&element))
+	case xmlRealTag:
+		return &cfReal{value: must(strconv.ParseFloat(p.text(&element), 64))}
+	case xmlTrueTag, xmlFalseTag:
+		_ = p.decoder.Skip()
+		return cfBool(element.Name.Local == xmlTrueTag)
+	case xmlDateTag:
+		return cfDate(must(time.ParseInLocation(time.RFC3339, p.text(&element), time.UTC)))
+	case xmlDataTag:
+		return cfData(must(base64.StdEncoding.DecodeString(base64Whitespace.Replace(p.text(&element)))))
+	case xmlDictTag:
+		return p.parseDict()
+	case xmlArrayTag:
+		return p.parseArray()
 	}
-	err := fmt.Errorf("encountered unknown element %s", element.Name.Local)
-	if p.ntags == 0 {
-		// If our first XML tag is invalid, it might be an openstep data element, ala <abab> or <0101>
-		panic(notXMLError{"XML", err})
+
+	if p.depth == 1 {
+		// An OpenStep document can start with data that looks like an element, as in <abab>.
+		panic(errNotXML)
 	}
-	panic(err)
+	panic(fmt.Errorf("encountered unknown element %s", element.Name.Local))
 }
 
-func newXMLParser(r io.Reader) *xmlParser {
-	return &xmlParser{r, xml.NewDecoder(r), strings.NewReplacer("\t", "", "\n", "", " ", "", "\r", ""), 0, 0}
+func (p *xmlParser) parsePlist() cfValue {
+	for {
+		switch token := p.nextToken().(type) {
+		case xml.EndElement:
+			if token.Name.Local == xmlPlistTag {
+				panic(errors.New("invalid empty <plist/>"))
+			}
+		case xml.StartElement:
+			return p.parseElement(token)
+		}
+	}
 }
 
-func hexOrDecimal(s string) (string, int) {
+func parseXMLInteger(text string) *cfInteger {
+	if text == "" {
+		panic(errors.New("invalid empty <integer/>"))
+	}
+	if text[0] == '-' {
+		digits, base := hexOrDecimal(text[1:])
+		n := must(strconv.ParseInt("-"+digits, base, 64))
+		return &cfInteger{signed: true, value: uint64(n)}
+	}
+	digits, base := hexOrDecimal(text)
+	return &cfInteger{value: must(strconv.ParseUint(digits, base, 64))}
+}
+
+func hexOrDecimal(s string) (digits string, base int) {
 	if len(s) > 1 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') {
 		return s[2:], 16
 	}
 	return s, 10
+}
+
+func (p *xmlParser) parseDict() cfValue {
+	var key *string
+	var keys []string
+	var values []cfValue
+	for {
+		switch token := p.nextToken().(type) {
+		case xml.EndElement:
+			if token.Name.Local == xmlDictTag {
+				if key != nil {
+					panic(errors.New("missing value in dictionary"))
+				}
+				dict := &cfDict{keys: keys, values: values}
+				return dict.maybeUID(false)
+			}
+		case xml.StartElement:
+			if token.Name.Local == xmlKeyTag {
+				var k string
+				_ = p.decoder.DecodeElement(&k, &token)
+				key = &k
+				continue
+			}
+			if key == nil {
+				panic(errors.New("missing key in dictionary"))
+			}
+			keys = append(keys, *key)
+			values = append(values, p.parseElement(token))
+			key = nil
+		}
+	}
+}
+
+func (p *xmlParser) parseArray() *cfArray {
+	var values []cfValue
+	for {
+		switch token := p.nextToken().(type) {
+		case xml.EndElement:
+			if token.Name.Local == xmlArrayTag {
+				return &cfArray{values}
+			}
+		case xml.StartElement:
+			values = append(values, p.parseElement(token))
+		}
+	}
 }

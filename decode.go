@@ -9,6 +9,7 @@ import (
 	"io"
 	"reflect"
 	"runtime"
+	"strconv"
 	"time"
 )
 
@@ -66,7 +67,7 @@ func (d *Decoder) Decode(v any) (err error) {
 		d.Format = BinaryFormat
 	case XMLFormat:
 		root, err = newXMLParser(d.reader).parseDocument()
-		if _, ok := err.(notXMLError); ok {
+		if errors.Is(err, errNotXML) {
 			// Rewind: the XML parser might have exhausted the file.
 			if _, err := d.reader.Seek(0, io.SeekStart); err != nil {
 				return err
@@ -90,12 +91,12 @@ func (d *Decoder) Decode(v any) (err error) {
 }
 
 func (d *Decoder) parseTextDocument() (cfValue, error) {
-	tp := newTextParser(d.reader)
-	root, err := tp.parseDocument()
+	p := newTextParser(d.reader)
+	root, err := p.parseDocument()
 	if err != nil {
 		return nil, err
 	}
-	d.Format = tp.format
+	d.Format = p.format
 	if d.Format == OpenStepFormat {
 		// OpenStep property lists can only store strings, so numbers, booleans and dates are parsed out of them.
 		d.coerceStrings = true
@@ -279,19 +280,19 @@ func (d *Decoder) unmarshalTime(date cfDate, dst reflect.Value) {
 func (d *Decoder) unmarshalCoerced(s string, dst reflect.Value) {
 	switch dst.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		i := mustParseInt(s, 10, 64)
+		i := must(strconv.ParseInt(s, 10, 64))
 		settable(dst).SetInt(i)
 		return
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		i := mustParseUint(s, 10, 64)
+		i := must(strconv.ParseUint(s, 10, 64))
 		settable(dst).SetUint(i)
 		return
 	case reflect.Float32, reflect.Float64:
-		f := mustParseFloat(s, 64)
+		f := must(strconv.ParseFloat(s, 64))
 		settable(dst).SetFloat(f)
 		return
 	case reflect.Bool:
-		b := mustParseBool(s)
+		b := must(strconv.ParseBool(s))
 		settable(dst).SetBool(b)
 		return
 	case reflect.Struct:
