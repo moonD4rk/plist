@@ -9,6 +9,7 @@ import (
 	"io"
 	"reflect"
 	"runtime"
+	"strconv"
 	"time"
 )
 
@@ -65,8 +66,8 @@ func (d *Decoder) Decode(v any) (err error) {
 		}
 		d.Format = BinaryFormat
 	case XMLFormat:
-		root, err = newXMLPlistParser(d.reader).parseDocument()
-		if _, ok := err.(invalidPlistError); ok {
+		root, err = newXMLParser(d.reader).parseDocument()
+		if _, ok := err.(notXMLError); ok {
 			// Rewind: the XML parser might have exhausted the file.
 			if _, err := d.reader.Seek(0, io.SeekStart); err != nil {
 				return err
@@ -90,12 +91,12 @@ func (d *Decoder) Decode(v any) (err error) {
 }
 
 func (d *Decoder) parseTextDocument() (cfValue, error) {
-	tp := newTextPlistParser(d.reader)
-	root, err := tp.parseDocument()
+	p := newTextParser(d.reader)
+	root, err := p.parseDocument()
 	if err != nil {
 		return nil, err
 	}
-	d.Format = tp.format
+	d.Format = p.format
 	if d.Format == OpenStepFormat {
 		// OpenStep property lists can only store strings, so numbers, booleans and dates are parsed out of them.
 		d.coerceStrings = true
@@ -279,24 +280,24 @@ func (d *Decoder) unmarshalTime(date cfDate, dst reflect.Value) {
 func (d *Decoder) unmarshalCoerced(s string, dst reflect.Value) {
 	switch dst.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		i := mustParseInt(s, 10, 64)
+		i := must(strconv.ParseInt(s, 10, 64))
 		settable(dst).SetInt(i)
 		return
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		i := mustParseUint(s, 10, 64)
+		i := must(strconv.ParseUint(s, 10, 64))
 		settable(dst).SetUint(i)
 		return
 	case reflect.Float32, reflect.Float64:
-		f := mustParseFloat(s, 64)
+		f := must(strconv.ParseFloat(s, 64))
 		settable(dst).SetFloat(f)
 		return
 	case reflect.Bool:
-		b := mustParseBool(s)
+		b := must(strconv.ParseBool(s))
 		settable(dst).SetBool(b)
 		return
 	case reflect.Struct:
 		if dst.Type() == timeType {
-			t, err := time.Parse(textPlistTimeLayout, s)
+			t, err := time.Parse(textDateLayout, s)
 			if err != nil {
 				panic(err)
 			}
@@ -459,9 +460,8 @@ func (d *Decoder) unmarshalArray(a *cfArray, dst reflect.Value) {
 		panic(&unmarshalTypeError{dst.Type(), a.typeName()})
 	}
 
-	// Recur to read element into slice.
-	for _, sval := range a.values {
-		d.unmarshal(sval, dst.Index(n))
+	for _, value := range a.values {
+		d.unmarshal(value, dst.Index(n))
 		n++
 	}
 }
@@ -482,14 +482,13 @@ func (d *Decoder) unmarshalDict(dict *cfDict, dst reflect.Value) {
 	switch dst.Kind() {
 	case reflect.Struct:
 		entries := make(map[string]cfValue, len(dict.keys))
-		for i, k := range dict.keys {
-			sval := dict.values[i]
-			entries[k] = sval
+		for i, key := range dict.keys {
+			entries[key] = dict.values[i]
 		}
 
 		for _, f := range cachedFields(typ) {
-			if ent, ok := entries[f.name]; ok {
-				d.unmarshal(ent, f.fieldForDecode(dst))
+			if value, ok := entries[f.name]; ok {
+				d.unmarshal(value, f.fieldForDecode(dst))
 			}
 		}
 	case reflect.Map:
@@ -501,14 +500,11 @@ func (d *Decoder) unmarshalDict(dict *cfDict, dst reflect.Value) {
 			panic(fmt.Errorf("plist: attempt to decode dictionary into map with non-string key type `%v'", dst.Type().Key()))
 		}
 
-		for i, k := range dict.keys {
-			sval := dict.values[i]
-
-			keyv := reflect.ValueOf(k).Convert(typ.Key())
+		for i, key := range dict.keys {
+			mapKey := reflect.ValueOf(key).Convert(typ.Key())
 			mapElem := reflect.New(typ.Elem()).Elem()
-
-			d.unmarshal(sval, mapElem)
-			dst.SetMapIndex(keyv, mapElem)
+			d.unmarshal(dict.values[i], mapElem)
+			dst.SetMapIndex(mapKey, mapElem)
 		}
 	default:
 		panic(&unmarshalTypeError{typ, dict.typeName()})
@@ -548,17 +544,16 @@ func (d *Decoder) valueInterface(src cfValue) any {
 
 func (d *Decoder) arrayInterface(a *cfArray) []any {
 	out := make([]any, len(a.values))
-	for i, subv := range a.values {
-		out[i] = d.valueInterface(subv)
+	for i, value := range a.values {
+		out[i] = d.valueInterface(value)
 	}
 	return out
 }
 
 func (d *Decoder) dictInterface(dict *cfDict) map[string]any {
 	out := make(map[string]any)
-	for i, k := range dict.keys {
-		subv := dict.values[i]
-		out[k] = d.valueInterface(subv)
+	for i, key := range dict.keys {
+		out[key] = d.valueInterface(dict.values[i])
 	}
 	return out
 }

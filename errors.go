@@ -14,19 +14,6 @@ func (u *unsupportedTypeError) Error() string {
 	return "plist: can't marshal value of type " + u.typ.String()
 }
 
-type invalidPlistError struct {
-	format string
-	err    error
-}
-
-func (e invalidPlistError) Error() string {
-	s := "plist: invalid " + e.format + " property list"
-	if e.err != nil {
-		s += ": " + e.err.Error()
-	}
-	return s
-}
-
 type syntaxError struct {
 	format string
 	err    error
@@ -67,3 +54,18 @@ func (e *invalidTargetError) Error() string {
 }
 
 var errNotSettable = errors.New("plist: decode target cannot be set")
+
+// notXMLError makes Decode read a document that only looked like XML as text.
+// It is matched by type: errors.Is and errors.As would consult the Is and As methods of a reader's error.
+type notXMLError struct{}
+
+func (notXMLError) Error() string {
+	return "plist: not an XML property list"
+}
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}

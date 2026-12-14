@@ -6,16 +6,7 @@ import (
 	"testing"
 )
 
-// These tests exercise the runzero hardening:
-// deeply nested plist input must return a parse error BEFORE the recursive
-// parsers overflow the goroutine stack. A Go stack overflow is a fatal,
-// unrecoverable runtime error (recover() cannot catch it), so the assertion is
-// "Decode returns an error" rather than "Decode panics and we recover."
-//
-// The nesting count is chosen far above maxParseDepth but well below the depth
-// that would overflow the stack, so if the cap were absent the test would still
-// pass without crashing; we therefore also assert the returned error reports the
-// depth limit, confirming the guard (not some incidental limit) fired.
+// Depth tests nest past maxParseDepth but not deep enough to overflow, so they check for the depth error.
 
 func TestXMLPlistDepthLimit(t *testing.T) {
 	const n = maxParseDepth + 50

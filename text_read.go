@@ -1,0 +1,578 @@
+// Parser for text plist formats.
+// @see https://github.com/apple/swift-corelibs-foundation/blob/master/CoreFoundation/Parsing.subproj/CFOldStylePList.c
+// @see https://github.com/gnustep/libs-base/blob/master/Source/NSPropertyList.m
+// This parser also handles strings files.
+
+package plist
+
+import (
+	"encoding/base64"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf16"
+	"unicode/utf8"
+)
+
+const (
+	textDateLayout = "2006-01-02 15:04:05 -0700"
+
+	eof rune = -1
+)
+
+// byteSet is a bitmap of the bytes 0-255, byte 0 being the lowest bit of the first word.
+type byteSet [4]uint64
+
+func (s *byteSet) contains(r rune) bool {
+	return r >= 0 && r <= 255 && s.containsByte(byte(r))
+}
+
+func (s *byteSet) containsByte(b byte) bool {
+	return s[b/64]&(1<<(b%64)) != 0
+}
+
+// filter is for strings.Map: it drops the runes that are not in the set.
+func (s *byteSet) filter(r rune) rune {
+	if s.contains(r) {
+		return r
+	}
+	return -1
+}
+
+// gnustepQuoted holds the bytes that end an unquoted string. GNUstep text quotes the strings that contain them.
+var gnustepQuoted = byteSet{
+	0x78001385ffffffff,
+	0xa800000138000000,
+	0xffffffffffffffff,
+	0xffffffffffffffff,
+}
+
+var whitespaceSet = byteSet{
+	0x0000000100003f00,
+	0x0000000000000000,
+	0x0000000000000000,
+	0x0000000000000000,
+}
+
+var newlineSet = byteSet{
+	0x0000000000002400,
+	0x0000000000000000,
+	0x0000000000000000,
+	0x0000000000000000,
+}
+
+var base64Set = byteSet{
+	0x23ff880000000000,
+	0x07fffffe07fffffe,
+	0x0000000000000000,
+	0x0000000000000000,
+}
+
+type textParser struct {
+	reader io.Reader
+	format int
+
+	input string
+	start int
+	pos   int
+	width int
+	depth int
+}
+
+func newTextParser(r io.Reader) *textParser {
+	return &textParser{
+		reader: r,
+		format: OpenStepFormat,
+	}
+}
+
+func decodeUTF16(b []byte, order binary.ByteOrder) (string, error) {
+	if len(b)%2 != 0 {
+		return "", errors.New("truncated utf16")
+	}
+
+	units := make([]uint16, len(b)/2)
+	for i := range units {
+		units[i] = order.Uint16(b[2*i:])
+	}
+	return string(utf16.Decode(units)), nil
+}
+
+func decodeTextInput(b []byte) (string, error) {
+	if len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
+		return string(b[3:]), nil
+	}
+	if len(b) >= 2 {
+		switch {
+		// Big-endian: the byte order mark FE FF, or a first character below U+0100.
+		case b[0] == 0xFE && b[1] == 0xFF:
+			return decodeUTF16(b[2:], binary.BigEndian)
+		case b[0] == 0 && b[1] != 0:
+			return decodeUTF16(b, binary.BigEndian)
+		// Little-endian: the byte order mark FF FE, or a first character below U+0100.
+		case b[0] == 0xFF && b[1] == 0xFE:
+			return decodeUTF16(b[2:], binary.LittleEndian)
+		case b[0] != 0 && b[1] == 0:
+			return decodeUTF16(b, binary.LittleEndian)
+		}
+	}
+	return string(b), nil
+}
+
+func (p *textParser) parseDocument() (root cfValue, parseError error) {
+	defer func() {
+		if r := recover(); r != nil {
+			if _, ok := r.(runtime.Error); ok {
+				panic(r)
+			}
+			err, ok := r.(error)
+			if !ok {
+				panic(r)
+			}
+			parseError = syntaxError{"text", err}
+		}
+	}()
+
+	buffer, err := io.ReadAll(p.reader)
+	if err != nil {
+		panic(err)
+	}
+
+	p.input, err = decodeTextInput(buffer)
+	if err != nil {
+		panic(err)
+	}
+
+	value := p.parseValue()
+
+	p.skipWhitespaceAndComments()
+	if p.peek() != eof {
+		if _, ok := value.(cfString); !ok {
+			p.failf("garbage after end of document")
+		}
+
+		// A .strings file is a dictionary without braces; see -[NSDictionary propertyListFromStringsFileFormat:].
+		p.start = 0
+		p.pos = 0
+		value = p.parseDict(true)
+	}
+
+	return value, nil
+}
+
+func (p *textParser) failf(format string, args ...any) {
+	line := strings.Count(p.input[:p.pos], "\n")
+	char := p.pos - strings.LastIndex(p.input[:p.pos], "\n") - 1
+	panic(fmt.Errorf("%s at line %d character %d", fmt.Sprintf(format, args...), line, char))
+}
+
+func (p *textParser) next() rune {
+	if p.pos >= len(p.input) {
+		p.width = 0
+		return eof
+	}
+	r, w := utf8.DecodeRuneInString(p.input[p.pos:])
+	p.width = w
+	p.pos += p.width
+	return r
+}
+
+func (p *textParser) backup() {
+	p.pos -= p.width
+}
+
+func (p *textParser) peek() rune {
+	r := p.next()
+	p.backup()
+	return r
+}
+
+func (p *textParser) emit() string {
+	s := p.input[p.start:p.pos]
+	p.start = p.pos
+	return s
+}
+
+func (p *textParser) ignore() {
+	p.start = p.pos
+}
+
+func (p *textParser) empty() bool {
+	return p.start == p.pos
+}
+
+func (p *textParser) scanUntil(r rune) {
+	if x := strings.IndexRune(p.input[p.pos:], r); x >= 0 {
+		p.pos += x
+		return
+	}
+	p.pos = len(p.input)
+}
+
+func (p *textParser) scanUntilAny(chars string) {
+	if x := strings.IndexAny(p.input[p.pos:], chars); x >= 0 {
+		p.pos += x
+		return
+	}
+	p.pos = len(p.input)
+}
+
+func (p *textParser) scanWhileIn(set *byteSet) {
+	for set.contains(p.next()) {
+	}
+	p.backup()
+}
+
+func (p *textParser) scanUntilIn(set *byteSet) {
+	for r := p.next(); r != eof && !set.contains(r); r = p.next() {
+	}
+	p.backup()
+}
+
+func (p *textParser) skipWhitespaceAndComments() {
+	for {
+		p.scanWhileIn(&whitespaceSet)
+		switch {
+		case strings.HasPrefix(p.input[p.pos:], "//"):
+			p.scanUntilIn(&newlineSet)
+		case strings.HasPrefix(p.input[p.pos:], "/*"):
+			x := strings.Index(p.input[p.pos:], "*/")
+			if x < 0 {
+				p.failf("unexpected eof in block comment")
+			}
+			p.pos += x + len("*/")
+		default:
+			p.ignore()
+			return
+		}
+	}
+}
+
+func hexDigit(r rune) (uint64, bool) {
+	switch {
+	case r >= '0' && r <= '9':
+		return uint64(r - '0'), true
+	case r >= 'a' && r <= 'f':
+		return uint64(r-'a') + 10, true
+	case r >= 'A' && r <= 'F':
+		return uint64(r-'A') + 10, true
+	}
+	return 0, false
+}
+
+func (p *textParser) parseOctalDigits(maxDigits int) uint64 {
+	var value uint64
+	for i := 0; i < maxDigits; i++ {
+		r := p.next()
+		if r < '0' || r > '7' {
+			p.backup()
+			break
+		}
+		value = value<<3 | uint64(r-'0')
+	}
+	return value
+}
+
+func (p *textParser) parseHexDigits(maxDigits int) uint64 {
+	var value uint64
+	for i := 0; i < maxDigits; i++ {
+		digit, ok := hexDigit(p.next())
+		if !ok {
+			p.backup()
+			break
+		}
+		value = value<<4 | digit
+	}
+	return value
+}
+
+// parseEscape reads an escape sequence after its backslash.
+func (p *textParser) parseEscape() string {
+	var s string
+	switch p.next() {
+	case 'a':
+		s = "\a"
+	case 'b':
+		s = "\b"
+	case 'v':
+		s = "\v"
+	case 'f':
+		s = "\f"
+	case 't':
+		s = "\t"
+	case 'r':
+		s = "\r"
+	case 'n':
+		s = "\n"
+	case '\\':
+		s = `\`
+	case '"':
+		s = `"`
+	case 'x': // This is our extension.
+		s = string(rune(p.parseHexDigits(2)))
+	case 'u', 'U': // 'u' is a GNUstep extension.
+		s = string(rune(p.parseHexDigits(4)))
+	case '0', '1', '2', '3', '4', '5', '6', '7':
+		p.backup()
+		s = string(rune(p.parseOctalDigits(3)))
+	default:
+		// Any other escaped character stands for itself.
+		p.backup()
+	}
+	p.ignore()
+	return s
+}
+
+// parseQuotedString reads a string after its opening quote.
+func (p *textParser) parseQuotedString() cfString {
+	p.ignore()
+
+	escaped := false
+	var b strings.Builder
+	for {
+		p.scanUntilAny(`"\`)
+		switch p.peek() {
+		case eof:
+			p.failf("unexpected eof in quoted string")
+		case '"':
+			section := p.emit()
+			p.pos++
+			if !escaped {
+				return cfString(section)
+			}
+			b.WriteString(section)
+			return cfString(b.String())
+		case '\\':
+			escaped = true
+			b.WriteString(p.emit())
+			p.next()
+			b.WriteString(p.parseEscape())
+		}
+	}
+}
+
+func (p *textParser) parseUnquotedString() cfString {
+	p.scanUntilIn(&gnustepQuoted)
+	s := p.emit()
+	if s == "" {
+		p.failf("invalid unquoted string (found an unquoted character that should be quoted?)")
+	}
+	return cfString(s)
+}
+
+// parseDict reads a dictionary after its '{'. A .strings file is a dictionary without braces that ends at EOF.
+func (p *textParser) parseDict(ignoreEOF bool) cfValue {
+	var keys []string
+	var values []cfValue
+loop:
+	for {
+		p.skipWhitespaceAndComments()
+
+		var key cfString
+		switch p.next() {
+		case eof:
+			if !ignoreEOF {
+				p.failf("unexpected eof in dictionary")
+			}
+			break loop
+		case '}':
+			break loop
+		case '"':
+			key = p.parseQuotedString()
+		default:
+			p.backup()
+			key = p.parseUnquotedString()
+		}
+
+		p.skipWhitespaceAndComments()
+
+		var value cfValue
+		switch p.next() {
+		case ';':
+			// The .strings shorthand "key;": Apple copies the key, GNUstep reads an empty string.
+			value = key
+		case '=':
+			value = p.parseValue()
+			p.skipWhitespaceAndComments()
+			if p.next() != ';' {
+				p.failf("missing ; in dictionary")
+			}
+		default:
+			p.failf("missing = in dictionary")
+		}
+
+		keys = append(keys, string(key))
+		values = append(values, value)
+	}
+
+	dict := &cfDict{keys: keys, values: values}
+	return dict.maybeUID(p.format == OpenStepFormat)
+}
+
+// parseArray reads an array after its '('.
+func (p *textParser) parseArray() *cfArray {
+	var values []cfValue
+	for {
+		p.skipWhitespaceAndComments()
+
+		switch p.next() {
+		case eof:
+			p.failf("unexpected eof in array")
+		case ')':
+			return &cfArray{values}
+		case ',':
+			continue
+		default:
+			p.backup()
+		}
+
+		values = append(values, p.parseValue())
+	}
+}
+
+// parseGNUstepValue reads a typed value such as <*I5> after its "<*".
+func (p *textParser) parseGNUstepValue() cfValue {
+	typ := p.next()
+	if typ == '>' || typ == eof {
+		p.failf("invalid GNUStep extended value")
+	}
+	if typ != 'I' && typ != 'R' && typ != 'B' && typ != 'D' {
+		p.failf("unknown GNUStep extended value type `" + string(typ) + "'")
+	}
+
+	if p.peek() == '"' {
+		p.next()
+	}
+	p.ignore()
+	p.scanUntil('>')
+	if p.peek() == eof {
+		p.failf("unterminated GNUStep extended value")
+	}
+	if p.empty() {
+		p.failf("empty GNUStep extended value")
+	}
+	v := p.emit()
+	p.next()
+
+	// GNUstep reads malformed quoting such as <*I5"> and <*I"5> by dropping the trailing quote.
+	v = strings.TrimSuffix(v, `"`)
+
+	switch typ {
+	case 'I':
+		if v == "" {
+			p.failf("truncated GNUStep extended value")
+		}
+		if v[0] == '-' {
+			n := must(strconv.ParseInt(v, 10, 64))
+			return &cfInteger{signed: true, value: uint64(n)}
+		}
+		return &cfInteger{value: must(strconv.ParseUint(v, 10, 64))}
+	case 'R':
+		return &cfReal{value: must(strconv.ParseFloat(v, 64))}
+	case 'B':
+		if v == "" {
+			p.failf("truncated GNUStep extended value")
+		}
+		return cfBool(v[0] == 'Y')
+	default: // 'D'
+		t, err := time.Parse(textDateLayout, v)
+		if err != nil {
+			p.failf(err.Error())
+		}
+		return cfDate(t.In(time.UTC))
+	}
+}
+
+// parseGNUstepBase64 reads data such as <[AAEC]> after its "<[".
+func (p *textParser) parseGNUstepBase64() cfData {
+	p.ignore()
+	p.scanUntil(']')
+	v := p.emit()
+
+	if p.next() != ']' {
+		p.failf("invalid GNUStep base64 data (expected ']')")
+	}
+	if p.next() != '>' {
+		p.failf("invalid GNUStep base64 data (expected '>')")
+	}
+
+	// Dropping the other characters is what NSDataBase64DecodingIgnoreUnknownCharacters does.
+	data, err := base64.StdEncoding.DecodeString(strings.Map(base64Set.filter, v))
+	if err != nil {
+		p.failf("invalid GNUStep base64 data: " + err.Error())
+	}
+	return cfData(data)
+}
+
+// parseHexData reads data such as <0fbd77> after its '<'.
+func (p *textParser) parseHexData() cfData {
+	data := []byte{}
+	digits := 0
+	for {
+		r := p.next()
+		switch r {
+		case eof:
+			p.failf("unexpected eof in data")
+		case '>':
+			if digits%2 == 1 {
+				p.failf("uneven number of hex digits in data")
+			}
+			p.ignore()
+			return cfData(data)
+		case ' ', '\t', '\n', '\r', '\u2028', '\u2029':
+			// Apple and GNUstep allow white space only between pairs of digits.
+			continue
+		}
+
+		nibble, ok := hexDigit(r)
+		if !ok {
+			p.failf("unexpected hex digit `%c'", r)
+		}
+		if digits%2 == 0 {
+			data = append(data, byte(nibble)<<4)
+		} else {
+			data[len(data)-1] |= byte(nibble)
+		}
+		digits++
+	}
+}
+
+func (p *textParser) parseValue() cfValue {
+	p.depth++
+	if p.depth > maxParseDepth {
+		panic(errMaxDepthExceeded)
+	}
+	defer func() { p.depth-- }()
+
+	p.skipWhitespaceAndComments()
+	switch p.next() {
+	case eof:
+		return &cfDict{}
+	case '<':
+		switch p.next() {
+		case '*':
+			p.format = GNUStepFormat
+			return p.parseGNUstepValue()
+		case '[':
+			p.format = GNUStepFormat
+			return p.parseGNUstepBase64()
+		default:
+			p.backup()
+			return p.parseHexData()
+		}
+	case '"':
+		return p.parseQuotedString()
+	case '{':
+		return p.parseDict(false)
+	case '(':
+		return p.parseArray()
+	default:
+		p.backup()
+		return p.parseUnquotedString()
+	}
+}
