@@ -27,6 +27,8 @@ const (
 	xmlTrueTag    = "true"
 )
 
+const xmlDateLayout = "2006-01-02T15:04:05Z"
+
 var base64Whitespace = strings.NewReplacer("\t", "", "\n", "", " ", "", "\r", "")
 
 type xmlParser struct {
@@ -163,14 +165,14 @@ func (p *xmlParser) parseElement(element xml.StartElement) cfValue {
 	case xmlIntegerTag:
 		return parseXMLInteger(p.text(name))
 	case xmlRealTag:
-		return &cfReal{value: must(strconv.ParseFloat(p.text(name), 64))}
+		return parseXMLReal(p.text(name))
 	case xmlTrueTag, xmlFalseTag:
 		if p.text(name) != "" {
 			panic(fmt.Errorf("non-empty <%s>", name))
 		}
 		return cfBool(name == xmlTrueTag)
 	case xmlDateTag:
-		return cfDate(must(time.ParseInLocation(time.RFC3339, p.text(name), time.UTC)))
+		return parseXMLDate(p.text(name))
 	case xmlDataTag:
 		return cfData(must(base64.StdEncoding.DecodeString(base64Whitespace.Replace(p.text(name)))))
 	case xmlDictTag:
@@ -223,6 +225,24 @@ func parseXMLInteger(text string) *cfInteger {
 	}
 	digits, base := hexOrDecimal(text)
 	return &cfInteger{value: must(strconv.ParseUint(digits, base, 64))}
+}
+
+// strconv.ParseFloat also reads hexadecimal mantissas and underscores between digits, which no property
+// list has.
+func parseXMLReal(text string) *cfReal {
+	if strings.ContainsAny(text, "xXpP_") {
+		panic(fmt.Errorf("invalid <real> %q", text))
+	}
+	return &cfReal{value: must(strconv.ParseFloat(text, 64))}
+}
+
+// A date is written as 2006-01-02T15:04:05Z and in no other way: time.Parse alone would also take a
+// fraction of a second.
+func parseXMLDate(text string) cfDate {
+	if len(text) != len(xmlDateLayout) {
+		panic(fmt.Errorf("invalid <date> %q", text))
+	}
+	return cfDate(must(time.Parse(xmlDateLayout, text)))
 }
 
 func hexOrDecimal(s string) (digits string, base int) {

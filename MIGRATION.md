@@ -105,7 +105,9 @@ These documents are now a `*SyntaxError`:
 - text other than white space between elements, such as `<plist>x<true/></plist>`, or a `<!DOCTYPE>` inside the root element. v1 ignored both;
 - a comment, a processing instruction or a child element inside a `<string>`, `<key>`, `<integer>`, `<real>`, `<date>` or `<data>` element. v1 dropped it and joined the text around it, so `<integer>1<!--c-->2</integer>` was 12;
 - a `<true>` or `<false>` element with content, such as `<true>x</true>`, which v1 ignored;
-- an element name with a namespace prefix, such as `<x:dict>`. v1 read it as `<dict>`. A default namespace, as in `<plist xmlns="...">`, is still accepted.
+- an element name with a namespace prefix, such as `<x:dict>`. v1 read it as `<dict>`. A default namespace, as in `<plist xmlns="...">`, is still accepted;
+- a `<real>` in hexadecimal or with underscores, such as `0x1p4` or `1_0`;
+- a `<date>` that is not written exactly as `2006-01-02T15:04:05Z`: one with a zone offset, a fraction of a second or lower-case letters.
 
 Content after the root element is still ignored, as `plutil` ignores it. Inside the `<plist>` element, what follows the value is now read up to `</plist>`, so it has to be XML that `encoding/xml` accepts, as everything before it always had to be. For example, a comment that contains `--` there is now an error, though `plutil` accepts it.
 

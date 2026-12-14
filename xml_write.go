@@ -121,7 +121,7 @@ func (w *xmlWriter) writeValue(value cfValue) {
 		}
 		w.writeElement(xmlDataTag, base64.StdEncoding.EncodeToString(value))
 	case cfDate:
-		w.writeElement(xmlDateTag, time.Time(value).In(time.UTC).Format(time.RFC3339))
+		w.writeElement(xmlDateTag, time.Time(value).In(time.UTC).Format(xmlDateLayout))
 	case *cfDict:
 		w.writeDict(value)
 	case *cfArray:

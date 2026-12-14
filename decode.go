@@ -140,6 +140,8 @@ func startsWithTag(data []byte) bool {
 // well-formed if it ends before its root element closes, if its plist element holds more than one value,
 // if a key in a dictionary has no value, if anything but white space, comments and processing
 // instructions stands between its elements, or if an element that holds a value has more in it than text.
+// A date has the form 2006-01-02T15:04:05Z, and a real is a decimal number, "nan", or "inf" or "infinity"
+// with an optional sign. An element name with a namespace prefix is not a property list element.
 //
 // In OpenStep and GNUstep strings, a \U escape stands for a UTF-16 code unit, so a character above
 // U+FFFF takes two of them. An octal escape stands for a byte in the NeXTSTEP encoding, as in
