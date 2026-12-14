@@ -338,6 +338,44 @@ func TestDecodeReturnsSeekError(t *testing.T) {
 	}
 }
 
+type matchAnyError struct{}
+
+func (matchAnyError) Error() string { return "read failed" }
+func (matchAnyError) Is(error) bool { return true }
+
+// truncatingReader returns err once it has delivered n bytes. It has no ReadByte method, so xml.Decoder
+// reads it through a bufio.Reader.
+type truncatingReader struct {
+	r   *bytes.Reader
+	n   int64
+	err error
+}
+
+func (r *truncatingReader) Read(p []byte) (int, error) {
+	pos, _ := r.r.Seek(0, io.SeekCurrent)
+	if pos >= r.n {
+		return 0, r.err
+	}
+	if int64(len(p)) > r.n-pos {
+		p = p[:r.n-pos]
+	}
+	return r.r.Read(p)
+}
+
+func (r *truncatingReader) Seek(offset int64, whence int) (int64, error) {
+	return r.r.Seek(offset, whence)
+}
+
+func TestXMLReadErrorIsNotTakenForText(t *testing.T) {
+	document := []byte(`<plist><array><string>abc</string></array></plist>`)
+	r := &truncatingReader{r: bytes.NewReader(document), n: 10, err: matchAnyError{}}
+	var out any
+	err := NewDecoder(r).Decode(&out)
+	if want := "plist: error parsing XML property list: read failed"; err == nil || err.Error() != want {
+		t.Errorf("Decode error = %v, want %q", err, want)
+	}
+}
+
 func TestDecodeStartsAtBeginningOfStream(t *testing.T) {
 	want := map[string]int{"answer": 42}
 

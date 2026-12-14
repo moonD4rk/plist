@@ -55,8 +55,13 @@ func (e *invalidTargetError) Error() string {
 
 var errNotSettable = errors.New("plist: decode target cannot be set")
 
-// errNotXML makes Decode read a document that only looked like XML as text.
-var errNotXML = errors.New("plist: not an XML property list")
+// notXMLError makes Decode read a document that only looked like XML as text.
+// It is matched by type: errors.Is and errors.As would consult the Is and As methods of a reader's error.
+type notXMLError struct{}
+
+func (notXMLError) Error() string {
+	return "plist: not an XML property list"
+}
 
 func must[T any](value T, err error) T {
 	if err != nil {
