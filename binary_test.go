@@ -109,7 +109,7 @@ func TestBplistLatin1ToUTF16(t *testing.T) {
 	expectedBuf.Write(expectedPostfix)
 
 	var buf bytes.Buffer
-	encoder := NewBinaryEncoder(&buf)
+	encoder := NewEncoder(&buf, FormatBinary)
 
 	data := map[string]string{
 		"_": sBuf.String(),
@@ -163,7 +163,7 @@ func TestBplistNonPowerOfTwoOffsetIntSizes(t *testing.T) {
 
 func TestBplistDecodedValuesDoNotShareMemory(t *testing.T) {
 	const text = "the string that follows the data"
-	data, err := Marshal(map[string]any{"a": []byte{1, 2, 3, 4}, "b": text}, BinaryFormat)
+	data, err := Marshal(map[string]any{"a": []byte{1, 2, 3, 4}, "b": text}, FormatBinary)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestBplistDecodedValuesDoNotShareMemory(t *testing.T) {
 		t.Errorf("decoded data = %v, want [1 2 3 4]", grown[:4])
 	}
 
-	if data, err = Marshal([][]byte{{1, 2, 3}, {1, 2, 3}}, BinaryFormat); err != nil {
+	if data, err = Marshal([][]byte{{1, 2, 3}, {1, 2, 3}}, FormatBinary); err != nil {
 		t.Fatal(err)
 	}
 	var equal [][]byte
@@ -204,7 +204,7 @@ func TestBplistDataWithEqualChecksums(t *testing.T) {
 	}
 
 	want := [][]byte{first, second, first, []byte("other"), second}
-	data, err := Marshal(want, BinaryFormat)
+	data, err := Marshal(want, FormatBinary)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestBplistDataWithEqualChecksums(t *testing.T) {
 	}
 
 	var root []byte
-	if data, err = Marshal(second, BinaryFormat); err != nil {
+	if data, err = Marshal(second, FormatBinary); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Unmarshal(data, &root); err != nil {
@@ -239,7 +239,7 @@ func TestBplistDatesOutsideUnixNanoRange(t *testing.T) {
 		time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC),
 	}
 	for _, want := range dates {
-		data, err := Marshal(want, BinaryFormat)
+		data, err := Marshal(want, FormatBinary)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -252,7 +252,7 @@ func TestBplistDatesOutsideUnixNanoRange(t *testing.T) {
 		}
 	}
 
-	data, err := Marshal(time.Time{}, BinaryFormat)
+	data, err := Marshal(time.Time{}, FormatBinary)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestBplistRealsAreUniquedByBits(t *testing.T) {
 	negativeZero := math.Copysign(0, -1)
 	want := []any{0.0, negativeZero, math.NaN(), float32(0), float32(negativeZero), float32(math.NaN()), math.NaN(), 0.0}
 
-	data, err := Marshal(map[string]any{"reals": want}, BinaryFormat)
+	data, err := Marshal(map[string]any{"reals": want}, FormatBinary)
 	if err != nil {
 		t.Fatal(err)
 	}

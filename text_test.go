@@ -8,13 +8,13 @@ import (
 
 // The valid text test cases have been merged into the common/global test cases.
 
-var textFormats = []int{OpenStepFormat, GNUStepFormat}
+var textFormats = []Format{FormatOpenStep, FormatGNUstep}
 
 func TestTextStringsThatNeedQuotes(t *testing.T) {
 	want := []string{"a;b", ";", "//line", "/*block", "/* block */", "//", "/*", "a//b", "a/*b", "/", "/a"}
 
 	for _, format := range textFormats {
-		t.Run(FormatNames[format], func(t *testing.T) {
+		t.Run(format.String(), func(t *testing.T) {
 			var list []string
 			marshalThenUnmarshal(t, want, format, &list)
 			if !reflect.DeepEqual(list, want) {
@@ -41,16 +41,16 @@ func TestTextStringsThatNeedQuotes(t *testing.T) {
 func TestTextQuotedOutput(t *testing.T) {
 	tests := []struct {
 		value  any
-		format int
+		format Format
 		want   string
 	}{
-		{map[string]string{"k": "a;b"}, OpenStepFormat, `{k="a;b";}`},
-		{map[string]string{"k": "a;b"}, GNUStepFormat, `{k="a;b";}`},
-		{[]string{"//x", "/*x", "a//b"}, OpenStepFormat, `("//x","/*x",a//b,)`},
-		{[]string{"//x", "/*x", "a//b"}, GNUStepFormat, `("//x","/*x",a//b,)`},
-		{[]float64{1e6, 999999, 1.5, -2, 1e-7, 1e21}, OpenStepFormat, `("1e+06",999999,1.5,-2,1e-07,"1e+21",)`},
-		{[]float64{1e6, 999999, 1.5, -2, 1e-7, 1e21}, GNUStepFormat, `(<*R1e+06>,<*R999999>,<*R1.5>,<*R-2>,<*R1e-07>,<*R1e+21>,)`},
-		{math.Inf(1), OpenStepFormat, `"+Inf"`},
+		{map[string]string{"k": "a;b"}, FormatOpenStep, `{k="a;b";}`},
+		{map[string]string{"k": "a;b"}, FormatGNUstep, `{k="a;b";}`},
+		{[]string{"//x", "/*x", "a//b"}, FormatOpenStep, `("//x","/*x",a//b,)`},
+		{[]string{"//x", "/*x", "a//b"}, FormatGNUstep, `("//x","/*x",a//b,)`},
+		{[]float64{1e6, 999999, 1.5, -2, 1e-7, 1e21}, FormatOpenStep, `("1e+06",999999,1.5,-2,1e-07,"1e+21",)`},
+		{[]float64{1e6, 999999, 1.5, -2, 1e-7, 1e21}, FormatGNUstep, `(<*R1e+06>,<*R999999>,<*R1.5>,<*R-2>,<*R1e-07>,<*R1e+21>,)`},
+		{math.Inf(1), FormatOpenStep, `"+Inf"`},
 	}
 	for _, tc := range tests {
 		data, err := Marshal(tc.value, tc.format)
@@ -58,7 +58,7 @@ func TestTextQuotedOutput(t *testing.T) {
 			t.Fatal(err)
 		}
 		if string(data) != tc.want {
-			t.Errorf("%s: encoded %s, want %s", FormatNames[tc.format], data, tc.want)
+			t.Errorf("%s: encoded %s, want %s", tc.format.String(), data, tc.want)
 		}
 	}
 }
@@ -70,7 +70,7 @@ func TestTextRealsRoundTrip(t *testing.T) {
 		var got []float64
 		marshalThenUnmarshal(t, want, format, &got)
 		if !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: decoded %v, want %v", FormatNames[format], got, want)
+			t.Errorf("%s: decoded %v, want %v", format.String(), got, want)
 		}
 	}
 }
@@ -99,7 +99,7 @@ func TestTextArrayKeepsEmptyStrings(t *testing.T) {
 		var got []string
 		marshalThenUnmarshal(t, want, format, &got)
 		if !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: decoded %q, want %q", FormatNames[format], got, want)
+			t.Errorf("%s: decoded %q, want %q", format.String(), got, want)
 		}
 	}
 }

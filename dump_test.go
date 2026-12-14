@@ -18,11 +18,11 @@ import (
 
 var filenameReplacer = strings.NewReplacer(`<`, `_`, `>`, `_`, `:`, `_`, `"`, `_`, `/`, `_`, `\`, `_`, `|`, `_`, `?`, `_`, `*`, `_`)
 
-var extensions = map[int]string{
-	BinaryFormat:   ".binary.plist",
-	XMLFormat:      ".xml.plist",
-	GNUStepFormat:  ".gnustep.plist",
-	OpenStepFormat: ".openstep.plist",
+var extensions = map[Format]string{
+	FormatBinary:   ".binary.plist",
+	FormatXML:      ".xml.plist",
+	FormatGNUstep:  ".gnustep.plist",
+	FormatOpenStep: ".openstep.plist",
 }
 
 func sanitizeFilename(f string) string {
@@ -105,9 +105,9 @@ func TestDump(t *testing.T) {
 	// Dump invalid text plists
 	for _, td := range InvalidTextPlists {
 		saneName := sanitizeFilename(td.Name)
-		ext := extensions[OpenStepFormat]
+		ext := extensions[FormatOpenStep]
 		if strings.Contains(td.Name, "GNUStep") {
-			ext = extensions[GNUStepFormat]
+			ext = extensions[FormatGNUstep]
 		}
 
 		os.WriteFile(filepath.Join(invalidDir, saneName+ext), []byte(td.Data), 0o666)
@@ -115,11 +115,11 @@ func TestDump(t *testing.T) {
 
 	// Dump invalid XML plists
 	for i, v := range InvalidXMLPlists {
-		os.WriteFile(filepath.Join(invalidDir, fmt.Sprintf("invalid-x-%2.02d", i)+extensions[XMLFormat]), []byte(v.Data), 0o666)
+		os.WriteFile(filepath.Join(invalidDir, fmt.Sprintf("invalid-x-%2.02d", i)+extensions[FormatXML]), []byte(v.Data), 0o666)
 	}
 
 	// Dump invalid binary plists
 	for i, v := range InvalidBplists {
-		os.WriteFile(filepath.Join(invalidDir, fmt.Sprintf("invalid-b-%2.02d", i)+extensions[BinaryFormat]), v, 0o666)
+		os.WriteFile(filepath.Join(invalidDir, fmt.Sprintf("invalid-b-%2.02d", i)+extensions[FormatBinary]), v, 0o666)
 	}
 }

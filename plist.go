@@ -1,32 +1,36 @@
 package plist
 
-// Property list format constants
+import "strconv"
+
+// A Format is one of the four encodings of a property list. The zero value is not a valid format.
+type Format uint8
+
 const (
-	// InvalidFormat is the format reported for a document that could not be parsed.
-	InvalidFormat int = 0
-
-	// AutomaticFormat lets the Encoder choose the output format (currently BinaryFormat).
-	AutomaticFormat = 0
-
-	// XMLFormat is Apple's XML property list format.
-	XMLFormat = 1
-	// BinaryFormat is Apple's binary property list format, version 00.
-	BinaryFormat = 2
-	// OpenStepFormat is the plain text format of NeXTSTEP and OpenStep, also used by .strings files.
+	// FormatXML is Apple's XML property list format.
+	FormatXML Format = iota + 1
+	// FormatBinary is Apple's binary property list format, version 00.
+	FormatBinary
+	// FormatOpenStep is the plain text format of NeXTSTEP and OpenStep, also used by .strings files.
 	// It has no numbers, booleans or dates: every scalar is a string.
-	OpenStepFormat = 3
-	// GNUStepFormat is the OpenStep format with GNUstep's typed integers, reals, booleans and dates.
-	// A text document that uses none of those is reported as OpenStepFormat.
-	GNUStepFormat = 4
+	FormatOpenStep
+	// FormatGNUstep is the OpenStep format with GNUstep's typed integers, reals, booleans and dates.
+	// A text document that uses none of those is reported as FormatOpenStep.
+	FormatGNUstep
 )
 
-// FormatNames maps each format constant to a name for display.
-var FormatNames = map[int]string{
-	InvalidFormat:  "unknown/invalid",
-	XMLFormat:      "XML",
-	BinaryFormat:   "Binary",
-	OpenStepFormat: "OpenStep",
-	GNUStepFormat:  "GNUStep",
+// String returns the name of the format, such as "XML", or "Format(N)" for a value that is not a format.
+func (f Format) String() string {
+	switch f {
+	case FormatXML:
+		return "XML"
+	case FormatBinary:
+		return "binary"
+	case FormatOpenStep:
+		return "OpenStep"
+	case FormatGNUstep:
+		return "GNUstep"
+	}
+	return "Format(" + strconv.Itoa(int(f)) + ")"
 }
 
 // A UID is an object reference as used by keyed archives (NSKeyedArchiver).

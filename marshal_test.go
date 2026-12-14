@@ -20,7 +20,7 @@ func TestInvalidMarshal(t *testing.T) {
 
 	for _, v := range tests {
 		t.Run(v.Name, func(t *testing.T) {
-			data, err := Marshal(v.Thing, OpenStepFormat)
+			data, err := Marshal(v.Thing, FormatOpenStep)
 			if err == nil {
 				t.Fatalf("expected error; got plist data: %x", data)
 			} else {
@@ -38,7 +38,7 @@ func (c *Cat) MarshalPlist() (any, error) {
 
 func TestInterfaceMarshal(t *testing.T) {
 	var c Cat
-	b, err := Marshal(&c, XMLFormat)
+	b, err := Marshal(&c, FormatXML)
 	if err != nil {
 		t.Log(err)
 	} else if len(b) == 0 {
@@ -54,7 +54,7 @@ func TestInterfaceFieldMarshal(t *testing.T) {
 		C: &Cat{}, // C's value implements Marshaler
 	}
 
-	b, err := Marshal(x, XMLFormat)
+	b, err := Marshal(x, FormatXML)
 	if err != nil {
 		t.Log(err)
 	} else if len(b) == 0 {
@@ -95,7 +95,7 @@ func TestInterfaceSliceMarshal(t *testing.T) {
 	x := make([]Animal, 0)
 	x = append(x, &Dog{Name: "dog"})
 
-	b, err := Marshal(x, XMLFormat)
+	b, err := Marshal(x, FormatXML)
 	if err != nil {
 		t.Error(err)
 	} else if len(b) == 0 {
@@ -107,7 +107,7 @@ func TestInterfaceGeneralSliceMarshal(t *testing.T) {
 	x := make([]any, 0) // accept any type
 	x = append(x, &Dog{Name: "dog"}, "a string", 1, true)
 
-	b, err := Marshal(x, XMLFormat)
+	b, err := Marshal(x, FormatXML)
 	if err != nil {
 		t.Error(err)
 	} else if len(b) == 0 {
@@ -127,7 +127,7 @@ type nilMarshaler struct{}
 
 func (nilMarshaler) MarshalPlist() (any, error) { return nil, nil }
 
-func marshalThenUnmarshal(t *testing.T, value any, format int, out any) {
+func marshalThenUnmarshal(t *testing.T, value any, format Format, out any) {
 	t.Helper()
 	data, err := Marshal(value, format)
 	if err != nil {
@@ -147,10 +147,10 @@ func TestMarshalNilArrayElement(t *testing.T) {
 		"nil in a field": struct{ List []any }{[]any{nil, "a"}},
 	}
 	for name, value := range values {
-		for _, format := range []int{XMLFormat, BinaryFormat} {
-			t.Run(name+"/"+FormatNames[format], func(t *testing.T) {
+		for _, format := range []Format{FormatXML, FormatBinary} {
+			t.Run(name+"/"+format.String(), func(t *testing.T) {
 				var xml, got any
-				marshalThenUnmarshal(t, value, XMLFormat, &xml)
+				marshalThenUnmarshal(t, value, FormatXML, &xml)
 				marshalThenUnmarshal(t, value, format, &got)
 				if !reflect.DeepEqual(got, xml) {
 					t.Errorf("decoded %#v, want %#v", got, xml)
@@ -176,7 +176,7 @@ func TestMarshalNilStructField(t *testing.T) {
 	want := map[string]string{"Name": "n"}
 
 	for _, format := range allFormats {
-		t.Run(FormatNames[format], func(t *testing.T) {
+		t.Run(format.String(), func(t *testing.T) {
 			var got map[string]string
 			marshalThenUnmarshal(t, value, format, &got)
 			if !reflect.DeepEqual(got, want) {
@@ -198,7 +198,7 @@ func TestMarshalNilPointerToValueReceiver(t *testing.T) {
 	}
 	for name, value := range values {
 		for _, format := range allFormats {
-			t.Run(name+"/"+FormatNames[format], func(t *testing.T) {
+			t.Run(name+"/"+format.String(), func(t *testing.T) {
 				if _, err := Marshal(value, format); err != nil {
 					t.Fatal(err)
 				}
@@ -208,14 +208,14 @@ func TestMarshalNilPointerToValueReceiver(t *testing.T) {
 
 	for _, format := range allFormats {
 		if _, err := Marshal((*valueMarshaler)(nil), format); err == nil {
-			t.Errorf("%s: Marshal of a nil root pointer succeeded, want an error", FormatNames[format])
+			t.Errorf("%s: Marshal of a nil root pointer succeeded, want an error", format.String())
 		}
 	}
 }
 
 func TestMarshalNilPointerReceiverIsCalled(t *testing.T) {
 	var got map[string]string
-	marshalThenUnmarshal(t, struct{ C *Cat }{}, XMLFormat, &got)
+	marshalThenUnmarshal(t, struct{ C *Cat }{}, FormatXML, &got)
 	if want := map[string]string{"C": "cat"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("decoded %#v, want %#v", got, want)
 	}
@@ -238,7 +238,7 @@ type MutualB struct {
 
 func TestMarshalSelfEmbeddedStruct(t *testing.T) {
 	for _, format := range allFormats {
-		t.Run(FormatNames[format], func(t *testing.T) {
+		t.Run(format.String(), func(t *testing.T) {
 			value := SelfEmbedded{SelfEmbedded: &SelfEmbedded{Name: "inner"}, Name: "outer"}
 			var got map[string]string
 			marshalThenUnmarshal(t, value, format, &got)
@@ -259,8 +259,8 @@ func TestMarshalMutuallyEmbeddedStructs(t *testing.T) {
 	want := map[string]string{"A": "a", "B": "b"}
 
 	var fromA, fromB map[string]string
-	marshalThenUnmarshal(t, MutualA{MutualB: &MutualB{B: "b"}, A: "a"}, XMLFormat, &fromA)
-	marshalThenUnmarshal(t, MutualB{MutualA: &MutualA{A: "a"}, B: "b"}, XMLFormat, &fromB)
+	marshalThenUnmarshal(t, MutualA{MutualB: &MutualB{B: "b"}, A: "a"}, FormatXML, &fromA)
+	marshalThenUnmarshal(t, MutualB{MutualA: &MutualA{A: "a"}, B: "b"}, FormatXML, &fromB)
 	if !reflect.DeepEqual(fromA, want) || !reflect.DeepEqual(fromB, want) {
 		t.Errorf("decoded %#v and %#v, want %#v from both", fromA, fromB, want)
 	}
@@ -283,7 +283,7 @@ func TestMarshalNilEmbeddedPointer(t *testing.T) {
 	want := map[string]string{"O": "o"}
 
 	for _, format := range allFormats {
-		t.Run(FormatNames[format], func(t *testing.T) {
+		t.Run(format.String(), func(t *testing.T) {
 			var got map[string]string
 			marshalThenUnmarshal(t, outer{O: "o"}, format, &got)
 			if !reflect.DeepEqual(got, want) {
@@ -306,7 +306,7 @@ func TestMarshalNamedByteElements(t *testing.T) {
 	}
 	for name, value := range values {
 		for _, format := range allFormats {
-			t.Run(name+"/"+FormatNames[format], func(t *testing.T) {
+			t.Run(name+"/"+format.String(), func(t *testing.T) {
 				var got []byte
 				marshalThenUnmarshal(t, value, format, &got)
 				if !reflect.DeepEqual(got, want) {

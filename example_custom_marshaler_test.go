@@ -31,7 +31,7 @@ func (e *Base64String) UnmarshalPlist(unmarshal func(any) error) error {
 func Example() {
 	s := Base64String("Dustin")
 
-	data, err := plist.Marshal(&s, plist.OpenStepFormat)
+	data, err := plist.Marshal(&s, plist.FormatOpenStep)
 	if err != nil {
 		panic(err)
 	}

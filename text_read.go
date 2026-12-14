@@ -75,7 +75,7 @@ var base64Set = byteSet{
 
 type textParser struct {
 	reader io.Reader
-	format int
+	format Format
 
 	input string
 	start int
@@ -87,7 +87,7 @@ type textParser struct {
 func newTextParser(r io.Reader) *textParser {
 	return &textParser{
 		reader: r,
-		format: OpenStepFormat,
+		format: FormatOpenStep,
 	}
 }
 
@@ -411,7 +411,7 @@ loop:
 	}
 
 	dict := &cfDict{keys: keys, values: values}
-	return dict.maybeUID(p.format == OpenStepFormat)
+	return dict.maybeUID(p.format == FormatOpenStep)
 }
 
 // parseArray reads an array after its '('.
@@ -556,10 +556,10 @@ func (p *textParser) parseValue() cfValue {
 	case '<':
 		switch p.next() {
 		case '*':
-			p.format = GNUStepFormat
+			p.format = FormatGNUstep
 			return p.parseGNUstepValue()
 		case '[':
-			p.format = GNUStepFormat
+			p.format = FormatGNUstep
 			return p.parseGNUstepBase64()
 		default:
 			p.backup()

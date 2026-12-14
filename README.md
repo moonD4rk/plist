@@ -20,7 +20,7 @@ go get github.com/moond4rk/plist/v2
 ## Features
 
 - Encode and decode property lists from/to Go structs, maps, slices and basic types
-- Supports all four formats: **XML**, **Binary**, **OpenStep**, and **GNUStep**
+- Supports all four formats: **XML**, **Binary**, **OpenStep**, and **GNUstep**
 - Automatic format detection on decode
 - Struct tags (`plist:"name,omitempty"`) for field customization
 - Custom marshaler/unmarshaler interfaces
@@ -48,7 +48,7 @@ data := &SparseBundleHeader{
 }
 
 // Encode to XML with indentation
-out, err := plist.MarshalIndent(data, plist.XMLFormat, "\t")
+out, err := plist.MarshalIndent(data, plist.FormatXML, "\t")
 ```
 
 ### Decode a plist file
@@ -60,7 +60,7 @@ defer f.Close()
 var config map[string]any
 decoder := plist.NewDecoder(f)
 err := decoder.Decode(&config)
-// decoder.Format contains the detected format (XMLFormat, BinaryFormat, etc.)
+// decoder.Format holds the detected format (plist.FormatXML, plist.FormatBinary, ...)
 ```
 
 ### Marshal to different formats
@@ -73,8 +73,8 @@ value := map[string]any{
     "tags":    []string{"go", "plist"},
 }
 
-xmlBytes, _    := plist.Marshal(value, plist.XMLFormat)
-binaryBytes, _ := plist.Marshal(value, plist.BinaryFormat)
+xmlBytes, _    := plist.Marshal(value, plist.FormatXML)
+binaryBytes, _ := plist.Marshal(value, plist.FormatBinary)
 ```
 
 ### Unmarshal from bytes
@@ -93,14 +93,14 @@ xmlData := []byte(`<?xml version="1.0" encoding="UTF-8"?>
 
 var result map[string]any
 format, err := plist.Unmarshal(xmlData, &result)
-fmt.Println(format == plist.XMLFormat) // true
+fmt.Println(format == plist.FormatXML) // true
 ```
 
 ### Stream encoding
 
 ```go
-encoder := plist.NewEncoderForFormat(os.Stdout, plist.XMLFormat)
-encoder.Indent("\t")
+encoder := plist.NewEncoder(os.Stdout, plist.FormatXML)
+encoder.SetIndent("\t")
 err := encoder.Encode(value)
 ```
 
@@ -108,10 +108,10 @@ err := encoder.Encode(value)
 
 | Constant | Format | Description |
 |----------|--------|-------------|
-| `XMLFormat` | Apple XML | Standard `.plist` files used by macOS/iOS |
-| `BinaryFormat` | Apple Binary | Compact binary representation (`bplist00`) |
-| `OpenStepFormat` | OpenStep | Legacy NeXTSTEP text format |
-| `GNUStepFormat` | GNUStep | Extended ASCII format with typed values |
+| `FormatXML` | Apple XML | Standard `.plist` files used by macOS/iOS |
+| `FormatBinary` | Apple Binary | Compact binary representation (`bplist00`) |
+| `FormatOpenStep` | OpenStep | Legacy NeXTSTEP text format |
+| `FormatGNUstep` | GNUstep | Extended ASCII format with typed values |
 
 ## Struct tags
 

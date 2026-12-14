@@ -18,7 +18,7 @@ var openstepQuoted = byteSet{
 
 type textWriter struct {
 	out    io.Writer
-	format int
+	format Format
 	quoted *byteSet
 
 	indent string
@@ -27,9 +27,9 @@ type textWriter struct {
 	keyValueSep, entrySep, elementSep []byte
 }
 
-func newTextWriter(w io.Writer, format int, indent string) *textWriter {
+func newTextWriter(w io.Writer, format Format, indent string) *textWriter {
 	quoted := &openstepQuoted
-	if format == GNUStepFormat {
+	if format == FormatGNUstep {
 		quoted = &gnustepQuoted
 	}
 	keyValueSep := []byte(`=`)
@@ -182,11 +182,11 @@ func (w *textWriter) writeInteger(n *cfInteger) {
 	if n.signed {
 		text = strconv.FormatInt(int64(n.value), 10)
 	}
-	if w.format == GNUStepFormat {
+	if w.format == FormatGNUstep {
 		w.writeString("<*I")
 	}
 	w.writeString(text)
-	if w.format == GNUStepFormat {
+	if w.format == FormatGNUstep {
 		w.writeString(">")
 	}
 }
@@ -194,7 +194,7 @@ func (w *textWriter) writeInteger(n *cfInteger) {
 func (w *textWriter) writeReal(f float64) {
 	text := strconv.FormatFloat(f, 'g', -1, 64)
 	switch {
-	case w.format == GNUStepFormat:
+	case w.format == FormatGNUstep:
 		w.writeString("<*R" + text + ">")
 	case strings.Contains(text, "+"):
 		// CoreFoundation does not read + in an unquoted string.
@@ -206,9 +206,9 @@ func (w *textWriter) writeReal(f float64) {
 
 func (w *textWriter) writeBool(b bool) {
 	switch {
-	case w.format == GNUStepFormat && b:
+	case w.format == FormatGNUstep && b:
 		w.writeString("<*BY>")
-	case w.format == GNUStepFormat:
+	case w.format == FormatGNUstep:
 		w.writeString("<*BN>")
 	case b:
 		w.writeString("1")
@@ -238,7 +238,7 @@ func (w *textWriter) writeData(data []byte) {
 
 func (w *textWriter) writeDate(t time.Time) {
 	text := t.In(time.UTC).Format(textDateLayout)
-	if w.format == GNUStepFormat {
+	if w.format == FormatGNUstep {
 		w.writeString("<*D")
 		w.writeString(text)
 		w.writeString(">")

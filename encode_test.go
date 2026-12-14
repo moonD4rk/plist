@@ -3,6 +3,8 @@ package plist
 import (
 	"bytes"
 	"fmt"
+	"io"
+	"strings"
 	"testing"
 )
 
@@ -13,7 +15,7 @@ func TestEncode(t *testing.T) {
 				if test.SkipEncode[fmt] {
 					continue
 				}
-				t.Run(FormatNames[fmt], func(t *testing.T) {
+				t.Run(fmt.String(), func(t *testing.T) {
 					encoded, err := Marshal(test.Value, fmt)
 					if err != nil {
 						t.Error(err)
@@ -21,7 +23,7 @@ func TestEncode(t *testing.T) {
 
 					if !bytes.Equal(doc, encoded) {
 						printype := "%s"
-						if fmt == BinaryFormat {
+						if fmt == FormatBinary {
 							printype = "%2x"
 						}
 						t.Logf("Value: %#v", test.Value)
@@ -52,7 +54,7 @@ func ExampleEncoder_Encode() {
 	}
 
 	buf := &bytes.Buffer{}
-	encoder := NewEncoder(buf)
+	encoder := NewEncoder(buf, FormatXML)
 	err := encoder.Encode(data)
 	if err != nil {
 		fmt.Println(err)
@@ -80,7 +82,7 @@ func ExampleMarshal_xml() {
 		BackingStoreVersion:   1,
 	}
 
-	plist, err := MarshalIndent(data, XMLFormat, "\t")
+	plist, err := MarshalIndent(data, FormatXML, "\t")
 	if err != nil {
 		fmt.Println(err)
 	}
@@ -120,7 +122,7 @@ func ExampleMarshal_gnustep() {
 		BackingStoreVersion:   1,
 	}
 
-	plist, err := MarshalIndent(data, GNUStepFormat, "\t")
+	plist, err := MarshalIndent(data, FormatGNUstep, "\t")
 	if err != nil {
 		fmt.Println(err)
 	}
@@ -135,16 +137,31 @@ func ExampleMarshal_gnustep() {
 	// }
 }
 
-// An out-of-range encoding format must return an error, not dereference a nil
-// generator and re-panic past Encode's recover.
+// The zero Format is not a format, and neither is any value past FormatGNUstep.
 func TestInvalidEncodeFormatReturnsError(t *testing.T) {
-	defer func() {
-		if r := recover(); r != nil {
-			t.Fatalf("Marshal with invalid format panicked instead of returning error: %v", r)
+	for _, format := range []Format{0, FormatGNUstep + 1, 99} {
+		if data, err := Marshal(map[string]any{"a": 1}, format); err == nil {
+			t.Errorf("Marshal with %v: got %q, want an error", format, data)
 		}
-	}()
-	if _, err := Marshal(map[string]any{"a": 1}, 99); err == nil {
-		t.Fatal("expected error for invalid format, got nil")
+		if err := NewEncoder(io.Discard, format).Encode(nil); err == nil || !strings.Contains(err.Error(), "format") {
+			t.Errorf("Encode of nil with %v: got error %v, want the invalid format reported first", format, err)
+		}
+	}
+}
+
+func TestFormatString(t *testing.T) {
+	want := map[Format]string{
+		0:              "Format(0)",
+		FormatXML:      "XML",
+		FormatBinary:   "binary",
+		FormatOpenStep: "OpenStep",
+		FormatGNUstep:  "GNUstep",
+		5:              "Format(5)",
+	}
+	for format, name := range want {
+		if got := format.String(); got != name {
+			t.Errorf("Format(%d).String() = %q, want %q", uint8(format), got, name)
+		}
 	}
 }
 
@@ -160,44 +177,44 @@ func TestAstralRuneMarshal(t *testing.T) {
 	const value = "grin \U0001F600 end"
 
 	// XML and Binary are faithful.
-	for _, f := range []int{XMLFormat, BinaryFormat} {
+	for _, f := range []Format{FormatXML, FormatBinary} {
 		f := f
-		t.Run(FormatNames[f], func(t *testing.T) {
+		t.Run(f.String(), func(t *testing.T) {
 			b, err := Marshal(map[string]string{"e": value}, f)
 			if err != nil {
-				t.Fatalf("Marshal(%s): %v", FormatNames[f], err)
+				t.Fatalf("Marshal(%s): %v", f.String(), err)
 			}
 			var out map[string]string
 			if _, err := Unmarshal(b, &out); err != nil {
-				t.Fatalf("Unmarshal(%s): %v", FormatNames[f], err)
+				t.Fatalf("Unmarshal(%s): %v", f.String(), err)
 			}
 			if out["e"] != value {
-				t.Fatalf("%s round-trip mismatch: got %q want %q", FormatNames[f], out["e"], value)
+				t.Fatalf("%s round-trip mismatch: got %q want %q", f.String(), out["e"], value)
 			}
 		})
 	}
 
 	// OpenStep/GNUStep must not panic, but astral runes are knowingly lossy.
-	for _, f := range []int{OpenStepFormat, GNUStepFormat} {
+	for _, f := range []Format{FormatOpenStep, FormatGNUstep} {
 		f := f
-		t.Run(FormatNames[f], func(t *testing.T) {
+		t.Run(f.String(), func(t *testing.T) {
 			defer func() {
 				if r := recover(); r != nil {
-					t.Fatalf("Marshal(%s) panicked on astral rune: %v", FormatNames[f], r)
+					t.Fatalf("Marshal(%s) panicked on astral rune: %v", f.String(), r)
 				}
 			}()
 			b, err := Marshal(map[string]string{"e": value}, f)
 			if err != nil {
-				t.Fatalf("Marshal(%s): %v", FormatNames[f], err)
+				t.Fatalf("Marshal(%s): %v", f.String(), err)
 			}
 			var out map[string]string
 			if _, err := Unmarshal(b, &out); err != nil {
-				t.Fatalf("Unmarshal(%s): %v", FormatNames[f], err)
+				t.Fatalf("Unmarshal(%s): %v", f.String(), err)
 			}
 			if out["e"] == value {
-				t.Fatalf("%s now round-trips astral runes faithfully — update this test to assert it", FormatNames[f])
+				t.Fatalf("%s now round-trips astral runes faithfully — update this test to assert it", f.String())
 			}
-			t.Logf("%s astral round-trip is lossy (documented limitation): %q -> %q", FormatNames[f], value, out["e"])
+			t.Logf("%s astral round-trip is lossy (documented limitation): %q -> %q", f.String(), value, out["e"])
 		})
 	}
 }
