@@ -204,3 +204,21 @@ func TestTextNonASCIIStrings(t *testing.T) {
 		}
 	}
 }
+
+func TestTextWhiteSpace(t *testing.T) {
+	documents := []string{
+		"(a,\u2028b)",
+		"(a,\u2029b)",
+		"\u2028( a , b )\u2029",
+		"(a, // comment\u2028 b)",
+		"(a, // comment\u2029 b)",
+		"(a, // comment\r b)",
+		"(a,\t\n\v\f\r b)",
+	}
+	for _, document := range documents {
+		var got []string
+		if err := Unmarshal([]byte(document), &got); err != nil || !reflect.DeepEqual(got, []string{"a", "b"}) {
+			t.Errorf("Unmarshal(%q) = %q with error %v, want [a b]", document, got, err)
+		}
+	}
+}

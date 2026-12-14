@@ -117,11 +117,13 @@ These documents are now a `*SyntaxError`, as they are for CoreFoundation and for
 
 - an array whose elements are not separated by exactly one comma: `(a b)`, `(,a)` and `(a,,b)`. v1 read all three. A comma after the last element, as in `(a,b,)`, is still accepted;
 - a document that is not valid UTF-8. v1 returned the invalid bytes in its strings;
+- a backspace character between values, which v1 skipped as white space;
 - a string outside quotes that has a character above U+00FF in it, such as `(日本)`. v1 rejected only U+0080 to U+00FF there. Quoted, any character is accepted.
 
-### OpenStep and GNUstep strings
+### OpenStep and GNUstep text
 
 - An octal escape from `\200` to `\377` stands for a byte in the NeXTSTEP encoding, as CoreFoundation and `plutil` read it, so `\351` is now `Ø`. v1 read it as Latin-1, giving `é`, as GNUstep's own parser still does; v2 uses the NeXTSTEP encoding in GNUstep documents too. A file that v1 wrote in either format with such escapes, for any of the characters U+0080 to U+00FF, reads back differently in v2. To convert one, decode it with v1 and encode the result with v2, which writes `\U` escapes that CoreFoundation and GNUstep read the same way. `\376` and `\377`, which NeXTSTEP leaves unassigned, read as U+FFFD.
+- The line separator U+2028 and the paragraph separator U+2029 are white space between values and end a `//` comment, as in CoreFoundation. In v1 they were neither, so they made a document malformed or stretched a comment to the next line feed.
 - A pair of `\U` escapes that form a UTF-16 surrogate pair reads as one character. v1 gave two U+FFFD.
 - An OpenStep document turns on the conversion of strings to numbers, booleans and dates for that document only. In v1 it stayed on for later documents decoded by the same `Decoder`.
 

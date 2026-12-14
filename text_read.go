@@ -52,18 +52,14 @@ var gnustepQuoted = byteSet{
 	0xffffffffffffffff,
 }
 
-var whitespaceSet = byteSet{
-	0x0000000100003f00,
-	0x0000000000000000,
-	0x0000000000000000,
-	0x0000000000000000,
+// isSpace reports the white space of CoreFoundation's parser: tab to carriage return, space, and the
+// Unicode line and paragraph separators.
+func isSpace(r rune) bool {
+	return r >= '\t' && r <= '\r' || r == ' ' || isLineEnd(r)
 }
 
-var newlineSet = byteSet{
-	0x0000000000002400,
-	0x0000000000000000,
-	0x0000000000000000,
-	0x0000000000000000,
+func isLineEnd(r rune) bool {
+	return r == '\n' || r == '\r' || r == '\u2028' || r == '\u2029'
 }
 
 var base64Set = byteSet{
@@ -220,24 +216,16 @@ func (p *textParser) scanUntilAny(chars string) {
 	p.pos = len(p.input)
 }
 
-func (p *textParser) scanWhileIn(set *byteSet) {
-	for set.contains(p.next()) {
-	}
-	p.backup()
-}
-
-func (p *textParser) scanUntilIn(set *byteSet) {
-	for r := p.next(); r != eof && !set.contains(r); r = p.next() {
-	}
-	p.backup()
-}
-
 func (p *textParser) skipWhitespaceAndComments() {
 	for {
-		p.scanWhileIn(&whitespaceSet)
+		for isSpace(p.next()) {
+		}
+		p.backup()
 		switch {
 		case strings.HasPrefix(p.input[p.pos:], "//"):
-			p.scanUntilIn(&newlineSet)
+			for r := p.next(); r != eof && !isLineEnd(r); r = p.next() {
+			}
+			p.backup()
 		case strings.HasPrefix(p.input[p.pos:], "/*"):
 			x := strings.Index(p.input[p.pos:], "*/")
 			if x < 0 {
