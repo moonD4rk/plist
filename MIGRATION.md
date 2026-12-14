@@ -4,6 +4,18 @@ v2 is the module `github.com/moond4rk/plist/v2`. v1 stays available and is maint
 
 Most code needs three kinds of change: the import path, the format constants, and the calls whose signatures changed. The behavior changes further down matter if your code depends on how v1 handled numbers, slices, nil values, malformed documents or text escapes.
 
+## Check before upgrading
+
+These changes compile and return no error, so look for them first:
+
+- An integer decoded into `any` is an `int64`, where v1 gave a `uint64` for every integer that is not negative. A type assertion on `uint64` no longer matches.
+- A slice target is replaced, where v1 appended to it.
+- OpenStep or GNUstep text that v1 wrote with characters from U+0080 to U+00FF holds octal escapes, which v2 reads as CoreFoundation does. See [OpenStep and GNUstep text](#openstep-and-gnustep-text).
+- Struct fields that share a key, fields promoted from unexported embedded structs, and embedded structs with a key in their tag are encoded and decoded differently. See [Struct fields](#struct-fields).
+- A nil pointer with a `MarshalPlist` or `MarshalText` method is left out of the output, where v1 called the method.
+
+Everything else that changed either fails to compile or returns an error.
+
 ## Import path
 
 ```
@@ -22,7 +34,7 @@ The package name is still `plist`.
 | --- | --- |
 | `XMLFormat`, `BinaryFormat`, `OpenStepFormat`, `GNUStepFormat` (untyped `int`) | `FormatXML`, `FormatBinary`, `FormatOpenStep`, `FormatGNUstep` of type `Format`, with the same values 1 to 4 |
 | `InvalidFormat`, `AutomaticFormat` (both 0) | removed: the zero `Format` is not a format |
-| `FormatNames[f]` | `f.String()`, which returns `XML`, `binary`, `OpenStep`, `GNUstep`, or `Format(N)` for other values |
+| `FormatNames[f]`, which held `XML`, `Binary`, `OpenStep`, `GNUStep` and `unknown/invalid` | `f.String()`, which returns `XML`, `binary`, `OpenStep`, `GNUstep`, or `Format(N)` for other values |
 | `Marshal(v, int)`, `MarshalIndent(v, int, indent)` | `Marshal(v, Format)`, `MarshalIndent(v, Format, indent)` |
 | `NewEncoder(w)` (XML), `NewEncoderForFormat(w, f)`, `NewBinaryEncoder(w)` | `NewEncoder(w, f)` |
 | `Encoder.Indent(s)` | `Encoder.SetIndent(s)` |
@@ -72,7 +84,7 @@ Error texts changed as well:
 - `Decode` reads from the reader's current position to its end. v1 seeked to the start first.
 - When no input is left, `Decode` returns `io.EOF`, as `json.Decoder` does. A second `Decode` therefore returns `io.EOF`, where v1 decoded the same document again. An empty stream also gives `io.EOF`.
 - `Decode` holds the whole document in memory while it parses it. To read a property list that is part of a larger stream, give `NewDecoder` a reader limited to that part, such as an `io.LimitReader` or an `io.SectionReader`.
-- A read error is returned as it is. v1 wrapped it in a syntax error.
+- A read error is returned as it is. v1 wrapped it in a syntax error unless it came before the first six bytes.
 
 ### Duplicate keys
 
@@ -88,19 +100,19 @@ A binary property list can store a string once and refer to it from several plac
 
 ### The decode target
 
-The target must be a non-nil pointer. Otherwise `Unmarshal` returns an error, for example `plist: cannot decode into non-pointer map[string]string`. v1 accepted a target that is not a pointer as long as nothing had to be set through it, such as a map passed by value.
+The target must be a non-nil pointer. Otherwise `Unmarshal` returns an error, for example `plist: cannot decode into non-pointer map[string]string`. v1 accepted a target that is not a pointer as long as nothing had to be set through it, such as a map passed by value. The same holds for the function that `UnmarshalPlist` is given.
 
 ### Values stored in Go values
 
 |  | v1 | v2 |
 | --- | --- | --- |
 | Integer decoded into `any` | `uint64` if not negative, `int64` if negative | `int64`, or `uint64` above `math.MaxInt64` |
-| Real decoded into `any` | `float32` for the 4-byte reals of binary documents | always `float64` |
-| Number outside the range of its target type | truncated, or ±Inf for a `float32` | `*UnmarshalTypeError` |
+| Real decoded into `any` | `float32` for the 4-byte reals of binary documents | always `float64`, so such a real is written with 8 bytes when it is encoded again |
+| Number outside the range of its target type | truncated, or ±Inf for a `float32` | `*UnmarshalTypeError`; an OpenStep string is rounded to `float32` once, so one just above `math.MaxFloat32` is that value and not +Inf |
 | Slice target | the decoded elements were appended to its elements | replaced by a slice of just the decoded elements; an empty array gives an empty slice that is not nil |
-| Go array target, for an array or data | elements past the decoded ones kept their values | they are zeroed; an array too short for the decoded elements is an `*UnmarshalTypeError` |
-| Interface that holds a non-nil pointer | replaced by a new value | decoded into the value the pointer points to, as in `encoding/json` |
-| Dictionary decoded into a `time.Time` | no error, zero time | `*UnmarshalTypeError` |
+| Go array target, for an array or data | each element was decoded into the one already there, and those past the decoded ones kept their values | every element is decoded into a zero value, and those past the decoded ones are zero; an array too short for the decoded elements is an `*UnmarshalTypeError` |
+| Interface that holds a non-nil pointer, as the target or in a struct field | replaced by a new value | decoded into the value the pointer points to, as in `encoding/json`, which is an error if the value does not fit there |
+| Dictionary decoded into a `time.Time` | no error, the time left as it was | `*UnmarshalTypeError` |
 | Dictionary decoded into a `map[any]T` | a map with `string` keys in the interface | `*UnmarshalTypeError`: the key type must be a string type, as it must be for `Marshal` |
 | OpenStep string that does not parse as its target type | `strconv` or `time` error | `*UnmarshalTypeError` |
 

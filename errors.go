@@ -26,7 +26,8 @@ type SyntaxError struct {
 	// Format is the format the document was read as. A text document is read as FormatOpenStep
 	// until a GNUstep extension turns up in it.
 	Format Format
-	// Err describes what is wrong with the document.
+	// Err describes what is wrong with the document. Its type and its text are not part of the API:
+	// they can come from another package, and may change.
 	Err error
 }
 

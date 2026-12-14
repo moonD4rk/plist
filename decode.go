@@ -161,16 +161,17 @@ func startsWithTag(data []byte) bool {
 // *UnmarshalTypeError for a value that does not fit the Go value that takes its place: a value of
 // another type, a number out of its range, an array longer than a Go array, a dictionary for a map
 // whose keys are not strings, or an OpenStep string that does not parse as the value it is stored in.
-// It returns the error of an UnmarshalPlist or UnmarshalText method as it is, and does not recover a
-// panic in one. An UnmarshalPlist method must not pass its own receiver to the callback it is given, which
+// An error of an UnmarshalPlist or UnmarshalText method is returned so that errors.Is and errors.As find
+// it, and a panic in one is not recovered. An UnmarshalPlist method must not pass its own receiver to the callback it is given, which
 // would call the method again without end; the callback returns an error once such calls nest too deeply.
 //
 // Unmarshal limits the work a document can ask for, and the error for a document over a limit wraps
-// ErrLimitExceeded. Containers nested deeper than about 128 levels are over the limit. A binary property
-// list has a budget, the larger of its size in bytes and 524288. It is over the limit if reading its
-// objects takes more object references and bytes of strings and data than the budget, which happens only
-// when objects overlap, or if it expands to more values than the budget once every reference to a shared
-// object is followed. A binary property list that shares no containers stays within the budget whatever its size.
+// ErrLimitExceeded. Arrays and dictionaries may be nested only so deep, in every format. A binary property
+// list has a budget, the larger of its size in bytes and a fixed allowance. It is over the limit if reading
+// its objects takes more object references and bytes of strings and data than the budget, which happens
+// only when objects overlap, or if it expands to more values than the budget once every reference to a
+// shared object is followed. A binary property list that shares no containers stays within the budget
+// whatever its size. Today the depth is 128 and the allowance 524288; neither number is part of the API.
 func Unmarshal(data []byte, v any) error {
 	var d Decoder
 	return d.decode(data, v)

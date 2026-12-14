@@ -133,8 +133,9 @@ func (e *Encoder) Encode(v any) (err error) {
 //
 // Channel, complex, function and unsafe.Pointer values cannot be encoded. Neither can a value held in an
 // interface type that has methods, unless it is a nil pointer or a time.Time, or implements Marshaler or
-// encoding.TextMarshaler. Any attempt to do so causes Marshal to return an error. Marshal returns the error
-// of a MarshalPlist or MarshalText method as it is, and does not recover a panic in one.
+// encoding.TextMarshaler. Any attempt to do so causes Marshal to return an error. An error of a MarshalPlist
+// or MarshalText method is returned so that errors.Is and errors.As find it, and a panic in one is not
+// recovered.
 //
 // Marshal returns an error for arrays and dictionaries nested deeper than Unmarshal reads them. A value that
 // contains itself is such a value, and so is a pointer, an interface value or a MarshalPlist result that

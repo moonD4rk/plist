@@ -139,11 +139,12 @@ case errors.Is(err, plist.ErrLimitExceeded):
 
 ## Untrusted input
 
-`Unmarshal` and `Decoder.Decode` are meant for documents from any source. Whatever the input, they return a result or an error without panicking, their time and memory grow linearly with the size of the input, and nesting and the expansion of shared references are limited (see [Decoding limits](#decoding-limits)). A document that breaks one of these promises is a security bug.
+`Unmarshal` and `Decoder.Decode` are meant for documents from any source. Whatever the input, they return a result or an error without panicking, and the work they do is bounded by the size of the input, or by a fixed allowance where that is larger: nesting and the expansion of shared references are limited (see [Decoding limits](#decoding-limits)). A document that breaks one of these promises is a security bug.
 
 Left to the caller:
 
 - **Input size.** The package does not limit it. Wrap the reader in `io.LimitReader`, or a request body in `http.MaxBytesReader`.
+- **The size of your Go types.** Each value of a document takes the size of the Go type it is stored in, so a small document decoded into a type such as `[][4096]byte` takes far more memory than the same document decoded into `any`.
 - **Panics in your own code.** A panic in a `MarshalPlist`, `UnmarshalPlist`, `MarshalText` or `UnmarshalText` method, or in an `io.Reader` or `io.Writer`, is not recovered. When you decode in a goroutine of your own, recover there if such a panic must not end the program.
 - **Methods called for shared values.** A binary property list can refer to one value from many places. `UnmarshalPlist` and `UnmarshalText` run for every reference, so the cost of what they do can grow beyond the size of the document. The package itself copies a shared string once: every `UnmarshalText` call for it gets the same bytes, which the method must not change.
 - **Telling errors apart.** `errors.Is(err, plist.ErrLimitExceeded)` reports a document over a limit, and a `*plist.SyntaxError` a malformed one (see [Errors](#errors)).
@@ -152,8 +153,22 @@ Left to the caller:
 
 `Unmarshal` and `Decoder.Decode` return an error that wraps `plist.ErrLimitExceeded` for a document that asks for an unreasonable amount of work:
 
-- Containers nested deeper than about 128 levels.
+- Arrays and dictionaries nested deeper than 128 levels, counted the same way in every format. `Marshal` returns an error for a value nested deeper, or one that contains itself, so that what it writes can be read back.
 - A binary property list that exceeds its budget, the larger of its size in bytes and 524,288. Reading its objects may not take more object references and bytes of strings and data than the budget, which happens only when objects overlap, and it may not expand to more values than the budget once every reference to a shared object is followed. A binary property list that shares no containers never reaches the budget.
+
+That there are limits is part of the API. The two numbers are not, and may change.
+
+## Differences from CoreFoundation
+
+The package aims to read a document the way CoreFoundation does, which `plutil` shows, and GNUstep text the way GNUstep does. Where the two cannot agree it rejects the document. These differences are known:
+
+- **Read differently.** A carriage return written as such in an XML string is read as a line feed, because `encoding/xml` normalizes line ends; CoreFoundation keeps it. Written as `&#13;`, which is how `Marshal` writes it, both keep it.
+- **Rejected here, read by `plutil`.**
+  - XML: a control character in a string, an encoding other than UTF-8 or `version="1.1"` in the XML declaration, UTF-16, an attribute value without quotes, and `--` inside a comment.
+  - XML values: an integer with a plus sign or white space around it, a real with white space around it or outside the range of a `float64`, base64 data with stray characters or without padding, and a date with a year of more than four digits or a field out of range, such as January 32.
+  - Text: strings in single quotes, a block comment that is not closed, UTF-32, and a document whose first key starts with `bplist`.
+  - Any format: arrays and dictionaries nested more than 128 deep, where `plutil` reads about 512.
+- **OpenStep strings as other types.** An OpenStep document holds only strings. One is parsed as a boolean by `strconv.ParseBool`, so `YES` and `NO` are not booleans, and as an integer in decimal only.
 
 ## Changes from upstream
 

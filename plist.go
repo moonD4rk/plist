@@ -35,7 +35,8 @@ func (f Format) String() string {
 
 // A UID is an object reference as used by keyed archives (NSKeyedArchiver).
 // The binary format has a UID type of its own; the other formats write a UID as a dictionary
-// with the single key CF$UID, and Unmarshal reads such a dictionary back as a UID.
+// with the single key CF$UID, and Unmarshal reads such a dictionary back as a UID. So a map or a
+// struct that is encoded as such a dictionary comes back from those formats as a UID.
 //
 // When decoding, a UID may be stored in an integer type and an integer in a UID.
 //
@@ -58,7 +59,7 @@ type Marshaler interface {
 // The function takes the same kinds of target as Unmarshal, so it needs a non-nil pointer.
 //
 // It is safe to call the unmarshal function more than once. Passing it the receiver itself
-// calls UnmarshalPlist again and recurses without end.
+// calls UnmarshalPlist again, without end; the function returns an error once such calls nest too deeply.
 type Unmarshaler interface {
 	UnmarshalPlist(unmarshal func(any) error) error
 }
