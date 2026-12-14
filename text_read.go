@@ -78,6 +78,13 @@ type textParser struct {
 	pos   int
 	width int
 	depth int
+
+	// Octal and \u escapes mean one thing in an OpenStep document and another in a GNUstep one, and only
+	// a GNUstep value, which can come after them, tells the two apart. So a document is read as OpenStep,
+	// and read once more if it turns out to be GNUstep and has such an escape.
+	gnustepEscapes bool
+	formatEscapes  bool  // an escape was read that GNUstep reads differently
+	escapeError    error // the first escape that only OpenStep rejects
 }
 
 func newTextParser(data []byte) *textParser {
@@ -142,6 +149,18 @@ func (p *textParser) parseDocument() (root cfValue, parseError error) {
 	}
 	p.input = input
 
+	value := p.parseRoot()
+	if p.format == FormatGNUstep && p.formatEscapes {
+		*p = textParser{data: p.data, format: FormatOpenStep, input: input, gnustepEscapes: true}
+		value = p.parseRoot()
+	}
+	if p.escapeError != nil {
+		panic(p.escapeError)
+	}
+	return value, nil
+}
+
+func (p *textParser) parseRoot() cfValue {
 	value := p.parseValue()
 
 	p.skipWhitespaceAndComments()
@@ -155,14 +174,17 @@ func (p *textParser) parseDocument() (root cfValue, parseError error) {
 		p.pos = 0
 		value = p.parseDict(true)
 	}
+	return value
+}
 
-	return value, nil
+func (p *textParser) errorf(format string, args ...any) error {
+	line := strings.Count(p.input[:p.pos], "\n")
+	char := p.pos - strings.LastIndex(p.input[:p.pos], "\n") - 1
+	return fmt.Errorf("%s at line %d character %d", fmt.Sprintf(format, args...), line, char)
 }
 
 func (p *textParser) failf(format string, args ...any) {
-	line := strings.Count(p.input[:p.pos], "\n")
-	char := p.pos - strings.LastIndex(p.input[:p.pos], "\n") - 1
-	panic(fmt.Errorf("%s at line %d character %d", fmt.Sprintf(format, args...), line, char))
+	panic(p.errorf(format, args...))
 }
 
 func (p *textParser) next() rune {
@@ -300,21 +322,44 @@ func (p *textParser) parseEscape() string {
 		s = `\`
 	case '"':
 		s = `"`
-	case 'x': // This is our extension.
-		value, _ := p.parseHexDigits(2)
-		s = string(rune(value))
-	case 'u', 'U': // 'u' is a GNUstep extension.
+	case 'U':
 		s = string(p.parseUnicodeEscape())
+	case 'u':
+		// Only GNUstep has this escape. In CoreFoundation the u stands for itself, like the x of \x41.
+		if p.gnustepEscapes {
+			s = string(p.parseUnicodeEscape())
+		} else {
+			p.formatEscapes = true
+			p.backup()
+		}
 	case '0', '1', '2', '3', '4', '5', '6', '7':
 		p.backup()
-		// CoreFoundation keeps the low byte of an escape above \377.
-		s = string(nextstepRune(byte(p.parseOctalDigits(3))))
+		s = string(p.parseOctalEscape())
 	default:
 		// Any other escaped character stands for itself.
 		p.backup()
 	}
 	p.ignore()
 	return s
+}
+
+// parseOctalEscape reads the one to three digits of an octal escape. GNUstep reads them as the number of
+// a character. CoreFoundation keeps the low byte and reads it as NeXTSTEP text, in which the last two
+// bytes stand for nothing.
+func (p *textParser) parseOctalEscape() rune {
+	value := p.parseOctalDigits(3)
+	if p.gnustepEscapes {
+		return rune(value)
+	}
+	if value < utf8.RuneSelf {
+		return rune(value)
+	}
+	p.formatEscapes = true
+	b := byte(value)
+	if b >= nextstepUnassigned && p.escapeError == nil {
+		p.escapeError = p.errorf("octal escape \\%o is not a NeXTSTEP character", b)
+	}
+	return nextstepRune(b)
 }
 
 // parseUnicodeEscape reads the one to four digits of a \U escape, which name a UTF-16 code unit, and the
@@ -330,7 +375,7 @@ func (p *textParser) parseUnicodeEscape() rune {
 	}
 	start := p.pos
 	if p.next() == '\\' {
-		if u := p.next(); u == 'U' || u == 'u' {
+		if u := p.next(); u == 'U' || u == 'u' && p.gnustepEscapes {
 			low, _ := p.parseHexDigits(4)
 			if pair := utf16.DecodeRune(r, rune(low)); pair != unicode.ReplacementChar {
 				return pair
@@ -606,6 +651,8 @@ func (p *textParser) parseValue() cfValue {
 		return p.parseUnquotedString()
 	}
 }
+
+const nextstepUnassigned = 0xFE
 
 // nextstepRunes maps the upper half of the NeXTSTEP encoding to Unicode. 0xFE and 0xFF are not assigned.
 var nextstepRunes = [128]rune{

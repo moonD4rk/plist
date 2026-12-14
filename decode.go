@@ -144,8 +144,11 @@ func startsWithTag(data []byte) bool {
 // with an optional sign. An element name with a namespace prefix is not a property list element.
 //
 // In OpenStep and GNUstep strings, a \U escape stands for a UTF-16 code unit, so a character above
-// U+FFFF takes two of them. An octal escape stands for a byte in the NeXTSTEP encoding, as in
-// CoreFoundation: \351 is Ø.
+// U+FFFF takes two of them. Two escapes are read as the format of the document has them, and a text
+// document is a GNUstep one if a GNUstep value such as <*I5> stands anywhere in it. In an OpenStep
+// document an octal escape stands for a byte in the NeXTSTEP encoding, as in CoreFoundation: \351 is Ø,
+// and \376 and \377 stand for nothing and are malformed. In a GNUstep document it stands for the
+// character of that number, so \351 is é, and \u is read like \U.
 //
 // Unmarshal returns a *SyntaxError for a document that is not a well-formed property list, and an
 // *UnmarshalTypeError for a value that does not fit the Go value that takes its place: a value of

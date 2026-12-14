@@ -768,7 +768,7 @@ var tests = []TestData{
 		Value: struct {
 			W, A, B, V, F, T, R, N, Hex1, Unicode1, Unicode2, Octal1 string
 		}{
-			"w", "\a", "\b", "\v", "\f", "\t", "\r", "\n", "\u00ab", "\u00ac", "\u00ad", "\033",
+			"w", "\a", "\b", "\v", "\f", "\t", "\r", "\n", "xAB", "u00AC", "\u00ad", "\033",
 		},
 		Documents: map[Format][]byte{
 			FormatOpenStep: []byte(`{
@@ -878,7 +878,7 @@ var tests = []TestData{
 	},
 	{
 		Name:  "Various Truncated Escapes",
-		Value: "\x01\x02\x03\x04\x057",
+		Value: "x1u02\x03\x04\x057",
 		Documents: map[Format][]byte{
 			FormatOpenStep: []byte(`"\x1\u02\U003\4\0057"`),
 		},
@@ -888,7 +888,7 @@ var tests = []TestData{
 		Name:  "Various Case-Insensitive Escapes",
 		Value: "\u00AB\uCDEF",
 		Documents: map[Format][]byte{
-			FormatOpenStep: []byte(`"\xaB\uCdEf"`),
+			FormatOpenStep: []byte(`"\U00aB\UCdEf"`),
 		},
 		SkipEncode: map[Format]bool{FormatOpenStep: true},
 	},
