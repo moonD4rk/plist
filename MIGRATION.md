@@ -1,0 +1,139 @@
+# Migrating from v1 to v2
+
+v2 is the module `github.com/moond4rk/plist/v2`. v1 stays available and is maintained on the [`v1` branch](https://github.com/moonD4rk/plist/tree/v1). This guide compares v1.2.3, the latest v1 release, with v2.
+
+Most code needs three kinds of change: the import path, the format constants, and the calls whose signatures changed. The behavior changes further down matter if your code depends on how v1 handled numbers, slices, nil values, malformed documents or text escapes.
+
+## Import path
+
+```
+go get github.com/moond4rk/plist/v2
+```
+
+```go
+import "github.com/moond4rk/plist/v2"
+```
+
+The package name is still `plist`.
+
+## API
+
+| v1 | v2 |
+| --- | --- |
+| `XMLFormat`, `BinaryFormat`, `OpenStepFormat`, `GNUStepFormat` (untyped `int`) | `FormatXML`, `FormatBinary`, `FormatOpenStep`, `FormatGNUstep` of type `Format`, with the same values 1 to 4 |
+| `InvalidFormat`, `AutomaticFormat` (both 0) | removed: the zero `Format` is not a format |
+| `FormatNames[f]` | `f.String()`, which returns `XML`, `binary`, `OpenStep`, `GNUstep`, or `Format(N)` for other values |
+| `Marshal(v, int)`, `MarshalIndent(v, int, indent)` | `Marshal(v, Format)`, `MarshalIndent(v, Format, indent)` |
+| `NewEncoder(w)` (XML), `NewEncoderForFormat(w, f)`, `NewBinaryEncoder(w)` | `NewEncoder(w, f)` |
+| `Encoder.Indent(s)` | `Encoder.SetIndent(s)` |
+| `Unmarshal(data, v) (int, error)` | `Unmarshal(data, v) error` |
+| `NewDecoder(io.ReadSeeker)` | `NewDecoder(io.Reader)` |
+| `Decoder.Format` field | `Decoder.Format()` method |
+| `Fuzz` (build tag `gofuzz`) | removed |
+
+`Marshal`, `MarshalIndent` and `Encode` return an error for a `Format` that is not one of the four formats, before they marshal anything. In v1, 0 wrote binary.
+
+`Unmarshal` no longer reports the format it detected. Use a `Decoder` when you need it:
+
+```go
+// v1
+format, err := plist.Unmarshal(data, &v)
+
+// v2
+dec := plist.NewDecoder(bytes.NewReader(data))
+err := dec.Decode(&v)
+format := dec.Format()
+```
+
+## Errors
+
+v2 exports its error types, so you can match them with `errors.As` and `errors.Is` instead of by their text:
+
+|  | v1 | v2 |
+| --- | --- | --- |
+| Malformed document | unexported type | `*SyntaxError`, whose `Format` field is the format the document was read as |
+| Value that does not fit its Go type | unexported type, or an error from `strconv` or `time` | `*UnmarshalTypeError`, whose `Value` and `Type` fields name the two |
+| Document over a decoding limit | a syntax error | an error that wraps `ErrLimitExceeded`; it is not a `*SyntaxError` |
+
+Error texts changed as well:
+
+- Type mismatches read like those of `encoding/json`: `plist: cannot unmarshal string into Go value of type int`.
+- A text document reports the format it was read as, `OpenStep` or `GNUstep`, where v1 said `text`.
+- Limit errors are no longer prefixed with the format, for example `plist: maximum nesting depth exceeded`.
+
+## Decoding
+
+### Reading from a Decoder
+
+- `Decode` reads from the reader's current position to its end. v1 seeked to the start first.
+- When no input is left, `Decode` returns `io.EOF`, as `json.Decoder` does. A second `Decode` therefore returns `io.EOF`, where v1 decoded the same document again. An empty stream also gives `io.EOF`. `Unmarshal` of empty input still gives an empty OpenStep dictionary.
+- `Decode` holds the whole document in memory while it parses it. To read a property list that is part of a larger stream, give `NewDecoder` a reader limited to that part, such as an `io.LimitReader` or an `io.SectionReader`.
+- A read error is returned as it is. v1 wrapped it in a syntax error.
+
+### The decode target
+
+The target must be a non-nil pointer. Otherwise `Unmarshal` returns an error, for example `plist: cannot decode into non-pointer map[string]string`. v1 accepted a target that is not a pointer as long as nothing had to be set through it, such as a map passed by value.
+
+### Values stored in Go values
+
+|  | v1 | v2 |
+| --- | --- | --- |
+| Integer decoded into `any` | `uint64` if not negative, `int64` if negative | `int64`, or `uint64` above `math.MaxInt64` |
+| Real decoded into `any` | `float32` for the 4-byte reals of binary documents | always `float64` |
+| Number outside the range of its target type | truncated, or ±Inf for a `float32` | `*UnmarshalTypeError` |
+| Slice target | the decoded elements were appended to its elements | replaced by a slice of just the decoded elements; an empty array gives an empty slice that is not nil |
+| Go array target, for an array or data | elements past the decoded ones kept their values | they are zeroed; an array too short for the decoded elements is an `*UnmarshalTypeError` |
+| Interface that holds a non-nil pointer | replaced by a new value | decoded into the value the pointer points to, as in `encoding/json` |
+| Dictionary decoded into a `time.Time` | no error, zero time | `*UnmarshalTypeError` |
+| OpenStep string that does not parse as its target type | `strconv` or `time` error | `*UnmarshalTypeError` |
+
+If decoding into a slice or a Go array fails, the slice or array is left as it was.
+
+### Struct fields
+
+- The exported fields of an embedded struct are promoted also when the embedded type is unexported, for decoding and for encoding, as in `encoding/json`. v1 ignored them. A document can now set these fields. If a key needs a nil embedded pointer to an unexported struct type, decoding returns an error, because the package cannot allocate it.
+- Of several fields with the same key at the same depth, the only one whose tag gives the key wins. If there is no such field, or more than one, none of them is used. In v1 the last one won. This can make a key disappear when a newly promoted field has the same name as another field at its depth.
+- Put `plist:"-"` on an embedded field to keep the v1 behavior for it.
+
+### XML documents
+
+These documents are now a `*SyntaxError`:
+
+- a document that ends before its root element closes, such as `<plist><true>` or a missing `</plist>`;
+- a `<plist>` element with more than one value;
+- a `<key>` followed by another `<key>`, which v1 dropped without an error.
+
+Content after the root element is still ignored, as `plutil` ignores it.
+
+### OpenStep and GNUstep strings
+
+- An octal escape from `\200` to `\377` stands for a byte in the NeXTSTEP encoding, as CoreFoundation reads it. v1 read it as Latin-1. So `\351` is now `Ø`, not `é`. A file that v1 wrote with such escapes, for any of the characters U+0080 to U+00FF, reads back differently in v2, the way `plutil` has always read it. `\376` and `\377`, which NeXTSTEP leaves unassigned, read as U+FFFD.
+- A pair of `\U` escapes that form a UTF-16 surrogate pair reads as one character. v1 gave two U+FFFD.
+- An OpenStep document turns on the conversion of strings to numbers, booleans and dates for that document only. In v1 it stayed on for later documents decoded by the same `Decoder`.
+
+### Panics
+
+A panic in an `UnmarshalPlist` or `UnmarshalText` method, or in the `io.Reader` of a `Decoder`, is not recovered. v1 returned a panic that held an `error` as the error of `Unmarshal` or `Decode`.
+
+## Encoding
+
+### nil values
+
+- The `MarshalPlist` or `MarshalText` method of a nil pointer is not called; the pointer is left out like any other nil value, as in `encoding/json`. v1 called pointer-receiver methods on a nil pointer.
+- A nil element of an array is left out in every format. v1's OpenStep and GNUstep output had an empty element in its place, `(a,,b,)`, which `plutil` rejects.
+
+### OpenStep and GNUstep strings
+
+- U+0080 to U+00FF are written as `\U00XX` escapes. v1 wrote octal escapes, which `plutil` reads as other characters.
+- A rune above U+FFFF is written as two `\U` escapes that form a UTF-16 surrogate pair. v1 wrote five or six hex digits, which no reader, v1 included, reads back correctly.
+
+### Promoted fields
+
+Promoting the exported fields of unexported embedded structs (see [Struct fields](#struct-fields)) can change what `Marshal` does with types that v1 encoded:
+
+- A promoted field of a type that cannot be encoded, such as a channel, makes `Marshal` return an error.
+- A promoted field that leads back to the value that holds it makes `Marshal` recurse until the program runs out of stack, since `Marshal` does not detect cycles.
+
+### Panics
+
+A panic in a `MarshalPlist` or `MarshalText` method, or in the `io.Writer` of an `Encoder`, is not recovered. v1 returned a panic that held an `error` as the error of `Marshal` or `Encode`.

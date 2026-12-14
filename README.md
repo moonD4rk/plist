@@ -9,7 +9,7 @@ A modern Go library for encoding and decoding Apple property list files.
 
 This is a modernized fork of [howett.net/plist](https://pkg.go.dev/howett.net/plist), updated for idiomatic Go 1.20+ development. See [Changes from upstream](#changes-from-upstream) for details.
 
-> **This branch is v2, which is in development.** It has no release yet and its API will change before `v2.0.0`. The released line is v1: `go get github.com/moond4rk/plist` installs it, and it is maintained on the [`v1` branch](https://github.com/moonD4rk/plist/tree/v1). The badges for the Go reference and the report card still point at v1.
+> **This branch is v2, which is in development.** It has no release yet. Its API is complete but may still change before `v2.0.0`; [MIGRATION.md](MIGRATION.md) lists the changes from v1. The released line is v1: `go get github.com/moond4rk/plist` installs it, and it is maintained on the [`v1` branch](https://github.com/moonD4rk/plist/tree/v1). The badges for the Go reference and the report card still point at v1.
 
 ## Install
 
@@ -167,6 +167,7 @@ This fork modernizes [howett.net/plist](https://pkg.go.dev/howett.net/plist) for
 - **Bug fixes** - empty `<plist/>` now correctly returns an error; stronger test assertions
 - **CI/Lint** - golangci-lint v2 with comprehensive linter configuration
 - **Dead code removed** - Go 1.6/1.7 compatibility shims, AppEngine build variants
+- **v2** - a typed `Format`, decoding from any `io.Reader`, exported error types, decoding rules close to `encoding/json`, stricter XML and the text escapes CoreFoundation reads; see [MIGRATION.md](MIGRATION.md)
 
 ## Requirements
 
