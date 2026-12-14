@@ -41,14 +41,19 @@ var InvalidXMLPlists = []struct {
 }
 
 func TestVariousIllegalXMLPlists(t *testing.T) {
+	// The XML parser leaves these to the text parser, as it finds no element in them.
+	declined := map[string]bool{"truncated XML": true, "binary plist magic as XML": true}
 	for i, tc := range InvalidXMLPlists {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.Name), func(t *testing.T) {
 			d := newXMLParser([]byte(tc.Data))
 			_, err := d.parseDocument()
-			if err == nil {
-				t.Errorf("expected error for invalid plist %q, got nil", tc.Data)
-			} else {
-				t.Logf("Error: %v", err)
+			var syntaxErr *SyntaxError
+			if _, notXML := err.(notXMLError); declined[tc.Name] {
+				if !notXML {
+					t.Errorf("error for %q is %v, want the XML parser to decline it", tc.Data, err)
+				}
+			} else if !errors.As(err, &syntaxErr) || syntaxErr.Format != FormatXML {
+				t.Errorf("error for %q is %v, want an XML syntax error", tc.Data, err)
 			}
 		})
 	}
