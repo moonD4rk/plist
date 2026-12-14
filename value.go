@@ -121,6 +121,23 @@ func (cfString) typeName() string {
 	return "string"
 }
 
+// A cfSharedString is a string of a binary property list, which any number of containers can refer to.
+type cfSharedString struct {
+	value string
+	text  []byte // what UnmarshalText is given, copied once for all the references
+}
+
+func (*cfSharedString) typeName() string {
+	return "string"
+}
+
+func (s *cfSharedString) bytes() []byte {
+	if s.text == nil {
+		s.text = []byte(s.value)
+	}
+	return s.text
+}
+
 type cfInteger struct {
 	signed bool
 	value  uint64

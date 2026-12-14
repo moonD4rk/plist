@@ -1,6 +1,7 @@
 package plist
 
 import (
+	"bytes"
 	"errors"
 	"runtime"
 	"strings"
@@ -364,5 +365,43 @@ func TestDecodeMemoryIsProportionalToInput(t *testing.T) {
 				t.Errorf("allocated %d bytes per input byte, want at most %d", perByte, limit)
 			}
 		})
+	}
+}
+
+type textLength int
+
+func (l *textLength) UnmarshalText(text []byte) error {
+	*l = textLength(len(text))
+	return nil
+}
+
+func TestSharedStringIsCopiedOnceForUnmarshalText(t *testing.T) {
+	const size, references = 4096, 4000
+	text := append(bplistCount(markerASCII, size), bytes.Repeat([]byte{'x'}, size)...)
+	document := assembleBplist([][]byte{bplistArray(repeatRef(1, references)...), text}, sequentialIDs(2))
+
+	var lengths []textLength
+	var err error
+	allocated := allocatedBytes(func() { err = Unmarshal(document, &lengths) })
+	if err != nil || len(lengths) != references {
+		t.Fatalf("decoded %d values with error %v", len(lengths), err)
+	}
+	for i, length := range lengths {
+		if length != size {
+			t.Fatalf("value %d: UnmarshalText got %d bytes, want %d", i, length, size)
+		}
+	}
+	if limit := uint64(64 * len(document)); allocated > limit {
+		t.Errorf("allocated %d bytes for a document of %d, want at most %d", allocated, len(document), limit)
+	}
+
+	var texts []string
+	if err := Unmarshal(document, &texts); err != nil || len(texts) != references || len(texts[references-1]) != size {
+		t.Errorf("into strings: decoded %d values with error %v", len(texts), err)
+	}
+	var keyed map[string]textLength
+	dict := assembleBplist([][]byte{{markerDict | 1, 0, 1, 0, 1}, text}, sequentialIDs(2))
+	if err := Unmarshal(dict, &keyed); err != nil || len(keyed) != 1 {
+		t.Errorf("a string as its own key and value: decoded %d entries with error %v", len(keyed), err)
 	}
 }

@@ -326,9 +326,9 @@ func (p *binaryParser) readScalar(off uint64) cfValue {
 	case markerData:
 		return cfData(p.readData(off))
 	case markerASCII:
-		return cfString(p.readASCII(off))
+		return &cfSharedString{value: p.readASCII(off)}
 	case markerUTF16:
-		return cfString(p.readUTF16(off))
+		return &cfSharedString{value: p.readUTF16(off)}
 	case markerUID: // Somehow different than int: low half is nbytes - 1 instead of log2(nbytes)
 		size := uint64(marker&0xF) + 1
 		p.checkObject(off+1, size)
@@ -464,11 +464,11 @@ func (p *binaryParser) readDict(off uint64) (*cfDict, valueShape) {
 
 	keys := make([]string, count)
 	for i := range keys {
-		key, ok := objects[i].(cfString)
+		key, ok := objects[i].(*cfSharedString)
 		if !ok {
 			panic(fmt.Errorf("dictionary@0x%x contains non-string key at index %d", off, i))
 		}
-		keys[i] = string(key)
+		keys[i] = key.value
 	}
 
 	dict := &cfDict{keys: keys, values: objects[count:]}

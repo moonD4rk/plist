@@ -145,7 +145,7 @@ Left to the caller:
 
 - **Input size.** The package does not limit it. Wrap the reader in `io.LimitReader`, or a request body in `http.MaxBytesReader`.
 - **Panics in your own code.** A panic in a `MarshalPlist`, `UnmarshalPlist`, `MarshalText` or `UnmarshalText` method, or in an `io.Reader` or `io.Writer`, is not recovered. When you decode in a goroutine of your own, recover there if such a panic must not end the program.
-- **Methods called for shared values.** A binary property list can refer to one value from many places. `UnmarshalPlist` and `UnmarshalText` run for every reference, and `UnmarshalText` gets its own copy of the string each time, so their cost can grow beyond the size of the document.
+- **Methods called for shared values.** A binary property list can refer to one value from many places. `UnmarshalPlist` and `UnmarshalText` run for every reference, so the cost of what they do can grow beyond the size of the document. The package itself copies a shared string once: every `UnmarshalText` call for it gets the same bytes, which the method must not change.
 - **Telling errors apart.** `errors.Is(err, plist.ErrLimitExceeded)` reports a document over a limit, and a `*plist.SyntaxError` a malformed one (see [Errors](#errors)).
 
 ## Decoding limits

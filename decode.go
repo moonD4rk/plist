@@ -108,7 +108,8 @@ func startsWithTag(data []byte) bool {
 //     slices decoded from it then share memory, so copy such a slice before changing its bytes.
 //   - A date is stored in a time.Time.
 //   - A string is stored in a string, or passed to UnmarshalText if the value implements
-//     encoding.TextUnmarshaler.
+//     encoding.TextUnmarshaler. A binary property list can store a string once and refer to it from
+//     several places; UnmarshalText is then given the same bytes each time, and must not change them.
 //
 // To decode into an interface value that holds a non-nil pointer, Unmarshal decodes into the value
 // the pointer points to. Into any other empty interface value, it stores one of the following:
@@ -212,8 +213,8 @@ func (d *Decoder) unmarshalUnmarshaler(src cfValue, u Unmarshaler) {
 	}
 }
 
-func (d *Decoder) unmarshalTextUnmarshaler(text cfString, tu encoding.TextUnmarshaler) {
-	err := tu.UnmarshalText([]byte(text))
+func (d *Decoder) unmarshalTextUnmarshaler(text []byte, tu encoding.TextUnmarshaler) {
+	err := tu.UnmarshalText(text)
 	if err != nil {
 		panic(plistError{err})
 	}
@@ -339,9 +340,12 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 
 	if dst.Type() != timeType {
 		if tu, ok := implementation[encoding.TextUnmarshaler](dst); ok {
-			if str, ok := src.(cfString); ok {
-				d.unmarshalTextUnmarshaler(str, tu)
-			} else {
+			switch src := src.(type) {
+			case cfString:
+				d.unmarshalTextUnmarshaler([]byte(src), tu)
+			case *cfSharedString:
+				d.unmarshalTextUnmarshaler(src.bytes(), tu)
+			default:
 				panic(plistError{incompatibleTypeError})
 			}
 			return
@@ -362,6 +366,11 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 		}
 
 		panic(plistError{incompatibleTypeError})
+	case *cfSharedString:
+		if dst.Kind() != reflect.String {
+			panic(plistError{incompatibleTypeError})
+		}
+		settable(dst).SetString(src.value)
 	case *cfInteger:
 		storeInteger(dst, src.signed && int64(src.value) < 0, src.value, incompatibleTypeError)
 	case *cfReal:
@@ -494,6 +503,8 @@ func (d *Decoder) valueInterface(src cfValue) any {
 	switch src := d.openStepUID(src).(type) {
 	case cfString:
 		return string(src)
+	case *cfSharedString:
+		return src.value
 	case *cfInteger:
 		if src.signed || src.value <= math.MaxInt64 {
 			return int64(src.value)

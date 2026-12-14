@@ -74,6 +74,10 @@ Error texts changed as well:
 
 If a binary dictionary has the same key twice, v2 keeps the first value, as CoreFoundation and `plutil` do. v1 kept the last one. In an XML or a text dictionary the last value is kept, as before and as in `plutil`.
 
+### Strings passed to UnmarshalText
+
+A binary property list can store a string once and refer to it from several places. `UnmarshalText` is then given the same byte slice for each reference, where v1 made a copy each time, which let a small document ask for gigabytes of copies. A method that changed the slice it was given must copy it first; `encoding.TextUnmarshaler` already asks for a copy to keep the text.
+
 ### Empty input
 
 `Unmarshal` of input with no bytes, or with a byte order mark and nothing else, returns a `*SyntaxError`, as `plutil` rejects such a file. v1 returned an empty dictionary. Input that holds only white space or comments is still an empty OpenStep dictionary, as it is for `plutil`.

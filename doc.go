@@ -15,6 +15,6 @@
 // The promises cover this package's own work. It does not limit the size of its input, so limit it
 // with io.LimitReader or http.MaxBytesReader. The UnmarshalPlist and UnmarshalText methods of the
 // caller's types run for every value that reaches them, which in a binary property list includes
-// every reference to a shared value, and each UnmarshalText call gets its own copy of the string.
+// every reference to a shared value.
 // A panic in a method of the caller's types, or in the caller's io.Reader or io.Writer, is not recovered.
 package plist
