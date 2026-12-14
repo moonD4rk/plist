@@ -213,11 +213,23 @@ func TestMarshalNilPointerToValueReceiver(t *testing.T) {
 	}
 }
 
-func TestMarshalNilPointerReceiverIsCalled(t *testing.T) {
-	var got map[string]string
-	marshalThenUnmarshal(t, struct{ C *Cat }{}, FormatXML, &got)
-	if want := map[string]string{"C": "cat"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("decoded %#v, want %#v", got, want)
+type pointerText struct{}
+
+func (*pointerText) MarshalText() ([]byte, error) { return []byte("text"), nil }
+
+func TestMarshalNilPointerReceiverIsNotCalled(t *testing.T) {
+	value := struct {
+		C *Cat
+		T *pointerText
+		M Marshaler
+		N string
+	}{M: (*Cat)(nil), N: "n"}
+	for _, format := range allFormats {
+		var got map[string]string
+		marshalThenUnmarshal(t, value, format, &got)
+		if want := map[string]string{"N": "n"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: decoded %#v, want %#v", format, got, want)
+		}
 	}
 }
 

@@ -120,7 +120,9 @@ func (e *Encoder) Encode(v any) (err error) {
 // Of several fields with the same key, only the one embedded least deeply is encoded. If several share
 // that depth, the one whose tag gives the key is encoded if it is the only such field, and none otherwise.
 //
-// Pointer values encode as the value pointed to.
+// Pointer values encode as the value pointed to. A nil pointer or interface value is left out of the
+// dictionary or struct that holds it, without a call to its MarshalPlist or MarshalText method. At the
+// root it is an error.
 //
 // Channel, complex, function and unsafe.Pointer values cannot be encoded, and neither can a value held in an
 // interface type that has methods. Any attempt to do so causes Marshal to return an error.
@@ -142,18 +144,21 @@ func MarshalIndent(v any, format Format, indent string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-var (
-	marshalerType     = reflect.TypeOf((*Marshaler)(nil)).Elem()
-	textMarshalerType = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
-	timeType          = reflect.TypeOf((*time.Time)(nil)).Elem()
-)
+var timeType = reflect.TypeOf((*time.Time)(nil)).Elem()
 
-// A method declared on the element type cannot be called through a nil pointer, so the pointer is left out.
-func isNilValueReceiver(val reflect.Value, interfaceType reflect.Type) bool {
-	for val.Kind() == reflect.Interface && !val.IsNil() {
+// isNil reports whether val is nil or an interface that holds a nil pointer.
+func isNil(val reflect.Value) bool {
+	if val.Kind() == reflect.Interface && !val.IsNil() {
 		val = val.Elem()
 	}
-	return val.Kind() == reflect.Ptr && val.IsNil() && val.Type().Elem().Implements(interfaceType)
+	switch val.Kind() {
+	case reflect.Invalid:
+		return true
+	case reflect.Ptr, reflect.Interface:
+		return val.IsNil()
+	default:
+		return false
+	}
 }
 
 // implementation returns val as a T, or a pointer to val when val is addressable and the pointer is a T.
@@ -230,13 +235,10 @@ func innermostValue(val reflect.Value) reflect.Value {
 }
 
 func (e *Encoder) marshal(val reflect.Value) cfValue {
-	if !val.IsValid() {
+	if isNil(val) {
 		return nil
 	}
 
-	if isNilValueReceiver(val, marshalerType) {
-		return nil
-	}
 	if m, ok := implementation[Marshaler](val); ok {
 		return e.marshalMarshaler(m)
 	}
@@ -253,9 +255,6 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 	}
 
 	// Check for text marshaler.
-	if isNilValueReceiver(val, textMarshalerType) {
-		return nil
-	}
 	if tm, ok := implementation[encoding.TextMarshaler](val); ok {
 		return e.marshalTextMarshaler(tm)
 	}
