@@ -168,6 +168,7 @@ The package aims to read a document the way CoreFoundation does, which `plutil` 
   - XML values: an integer with a plus sign or white space around it, a real with white space around it or outside the range of a `float64`, base64 data with stray characters or without padding, and a date with a year of more than four digits or a field out of range, such as January 32.
   - Text: strings in single quotes, a block comment that is not closed, UTF-32, and a document whose first key starts with `bplist`.
   - Any format: arrays and dictionaries nested more than 128 deep, where `plutil` reads about 512.
+- **Not written here, written by `plutil`.** A string with a control character that XML cannot represent, such as U+0001, is an error when encoding to XML; `plutil` writes the character as it is. The binary and text formats hold such strings.
 - **OpenStep strings as other types.** An OpenStep document holds only strings. One is parsed as a boolean by `strconv.ParseBool`, so `YES` and `NO` are not booleans, and as an integer in decimal only.
 
 ## Changes from upstream

@@ -230,7 +230,7 @@ A binary date is a 64-bit float of seconds since 2001. v2 converts the whole sec
 ### Strings that cannot be written
 
 - A string or a dictionary key that is not valid UTF-8 is the error `plist: cannot encode a string that is not valid UTF-8`, in every format. v1 wrote U+FFFD for each invalid byte, so the string did not come back as it was, and two keys could become one.
-- In XML, a string or a key with a character that XML cannot represent is an error, `plist: cannot encode the character U+0001 in an XML property list`: U+FFFE, U+FFFF, and the control characters below U+0020 other than tab, line feed and carriage return. v1 wrote U+FFFD in its place. `plutil` refuses to write such a string as XML too. The other three formats write these characters and read them back.
+- In XML, a string or a key with a character that XML cannot represent is an error, `plist: cannot encode the character U+0001 in an XML property list`: U+FFFE, U+FFFF, and the control characters below U+0020 other than tab, line feed and carriage return. v1 wrote U+FFFD in its place. `plutil` writes most of them as they are, which is not XML and cannot be read back by this package. The other three formats write these characters and read them back, so encode such a value in one of them, or remove the characters first.
 
 ### OpenStep and GNUstep strings
 
