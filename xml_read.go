@@ -47,11 +47,7 @@ func (p *xmlParser) parseDocument() (root cfValue, parseError error) {
 			if !ok {
 				panic(r)
 			}
-			if _, ok := err.(notXMLError); ok {
-				parseError = err
-			} else {
-				parseError = syntaxError{"XML", err}
-			}
+			parseError = wrapSyntaxError(FormatXML, err)
 		}
 	}()
 

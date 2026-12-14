@@ -2,7 +2,6 @@ package plist
 
 import (
 	"errors"
-	"fmt"
 	"reflect"
 )
 
@@ -14,26 +13,51 @@ func (u *unsupportedTypeError) Error() string {
 	return "plist: can't marshal value of type " + u.typ.String()
 }
 
-type syntaxError struct {
-	format string
-	err    error
+// A SyntaxError reports a document that is not a well-formed property list.
+type SyntaxError struct {
+	// Format is the format the document was read as. A text document is read as FormatOpenStep
+	// until a GNUstep extension turns up in it.
+	Format Format
+	// Err describes what is wrong with the document.
+	Err error
 }
 
-func (e syntaxError) Error() string {
-	s := "plist: error parsing " + e.format + " property list"
-	if e.err != nil {
-		s += ": " + e.err.Error()
+func (e *SyntaxError) Error() string {
+	s := "plist: error parsing " + e.Format.String() + " property list"
+	if e.Err != nil {
+		s += ": " + e.Err.Error()
 	}
 	return s
 }
 
-type unmarshalTypeError struct {
-	dest reflect.Type
-	src  string // type name (from cfValue)
+func (e *SyntaxError) Unwrap() error {
+	return e.Err
 }
 
-func (u *unmarshalTypeError) Error() string {
-	return fmt.Sprintf("plist: type mismatch: tried to decode plist type `%v' into value of type `%v'", u.src, u.dest)
+// An UnmarshalTypeError reports a property list value that cannot be stored in the Go value that takes its place.
+type UnmarshalTypeError struct {
+	// Value is the kind of property list value: "string", "integer", "real", "boolean", "date", "data",
+	// "array", "dictionary" or "UID".
+	Value string
+	// Type is the type of the Go value.
+	Type reflect.Type
+}
+
+func (e *UnmarshalTypeError) Error() string {
+	return "plist: cannot unmarshal " + e.Value + " into Go value of type " + e.Type.String()
+}
+
+// ErrLimitExceeded is wrapped by the error that Unmarshal and Decoder.Decode return for a document that nests
+// containers too deeply or expands to too many values. That error is not a SyntaxError.
+var ErrLimitExceeded = errors.New("plist: document exceeds the decoder's limits")
+
+// The parsers pass on limit errors as they are, and notXMLError for parse to act on.
+func wrapSyntaxError(format Format, err error) error {
+	switch err.(type) {
+	case limitError, notXMLError:
+		return err
+	}
+	return &SyntaxError{Format: format, Err: err}
 }
 
 // invalidTargetError names the value given to Unmarshal, not the value inside it that could not be set.
