@@ -228,3 +228,10 @@ func (p *xmlPlistParser) parseXMLElement(element xml.StartElement) cfValue {
 func newXMLPlistParser(r io.Reader) *xmlPlistParser {
 	return &xmlPlistParser{r, xml.NewDecoder(r), strings.NewReplacer("\t", "", "\n", "", " ", "", "\r", ""), 0, 0}
 }
+
+func unsignedGetBase(s string) (string, int) {
+	if len(s) > 1 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') {
+		return s[2:], 16
+	}
+	return s, 10
+}

@@ -242,3 +242,24 @@ func newTextPlistGenerator(w io.Writer, format int) *textPlistGenerator {
 		dictEntryDelimiter: []byte(`;`),
 	}
 }
+
+// 7f instead of 3f in the top line: CFOldStylePlist.c says . is valid, but they quote it.
+// ef instead of 6f in the top line: ' will be quoted
+var osQuotable = characterSet{
+	0xfc007fefffffffff,
+	0xf8000001f8000001,
+	0xffffffffffffffff,
+	0xffffffffffffffff,
+}
+
+type mustWriter struct {
+	io.Writer
+}
+
+func (w mustWriter) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	if err != nil {
+		panic(err)
+	}
+	return n, nil
+}
