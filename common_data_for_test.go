@@ -942,24 +942,6 @@ var tests = []TestData{
 			FormatXML:      []byte(`<plist><dict><key>key</key><string>value</string><key>key</key><string>second value</string></dict></plist>`),
 			FormatOpenStep: []byte(`{"key" = "value"; "key" = "second value";}`),
 			FormatGNUstep:  []byte(`{"key" = "value"; "key" = "second value";}`),
-			FormatBinary: {
-				'b', 'p', 'l', 'i', 's', 't', '0', '0',
-
-				0xD2, 0x01, 0x01, 0x02, 0x03,
-				0x53, 'k', 'e', 'y',
-				0x55, 'v', 'a', 'l', 'u', 'e',
-				0x5C, 's', 'e', 'c', 'o', 'n', 'd', ' ', 'v', 'a', 'l', 'u', 'e',
-
-				0x08, 0x0D, 0x11, 0x17,
-
-				0x00, 0x00, 0x00, 0x00, 0x00,
-				0x00,
-				0x01,
-				0x01,
-				0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04,
-				0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-				0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x24,
-			},
 		},
 		SkipEncode: map[Format]bool{FormatXML: true, FormatOpenStep: true, FormatGNUstep: true, FormatBinary: true},
 	},

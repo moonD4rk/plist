@@ -45,6 +45,44 @@ func (d *cfDict) sort() {
 	sort.Sort(d)
 }
 
+// keepFirstValues drops every entry whose key an earlier entry has. CoreFoundation keeps the first value of
+// a repeated key in a binary dictionary and the last one in an XML or a text dictionary.
+func (d *cfDict) keepFirstValues() {
+	seen := make(map[string]struct{}, len(d.keys))
+	kept := 0
+	for i, key := range d.keys {
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		d.keys[kept], d.values[kept] = key, d.values[i]
+		kept++
+	}
+	d.keys, d.values = d.keys[:kept], d.values[:kept]
+}
+
+func hasRepeatedKey(keys []string) bool {
+	const linearSearchLimit = 8
+	if len(keys) <= linearSearchLimit {
+		for i, key := range keys {
+			for _, earlier := range keys[:i] {
+				if key == earlier {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	seen := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		if _, ok := seen[key]; ok {
+			return true
+		}
+		seen[key] = struct{}{}
+	}
+	return false
+}
+
 // maybeUID returns the UID that d stands for, or d itself.
 func (d *cfDict) maybeUID() cfValue {
 	if len(d.keys) == 1 && d.keys[0] == cfUIDMagic {

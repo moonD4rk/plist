@@ -135,6 +135,9 @@ func startsWithTag(data []byte) bool {
 // of the target type, reals with strconv.ParseFloat, booleans with strconv.ParseBool, and dates in the
 // layout "2006-01-02 15:04:05 -0700".
 //
+// If a dictionary has a key twice, Unmarshal keeps the value CoreFoundation keeps: the last one in an XML
+// or a text document, and the first one in a binary document.
+//
 // Unmarshal recognizes a binary property list by its magic number. It reads a document as XML if the
 // first character after an optional byte order mark and white space is '<', and as OpenStep or GNUstep
 // text otherwise, or if the first XML element is not one a property list has. Empty input, or a byte order

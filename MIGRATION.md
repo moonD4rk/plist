@@ -70,6 +70,10 @@ Error texts changed as well:
 - `Decode` holds the whole document in memory while it parses it. To read a property list that is part of a larger stream, give `NewDecoder` a reader limited to that part, such as an `io.LimitReader` or an `io.SectionReader`.
 - A read error is returned as it is. v1 wrapped it in a syntax error.
 
+### Duplicate keys
+
+If a binary dictionary has the same key twice, v2 keeps the first value, as CoreFoundation and `plutil` do. v1 kept the last one. In an XML or a text dictionary the last value is kept, as before and as in `plutil`.
+
 ### Empty input
 
 `Unmarshal` of input with no bytes, or with a byte order mark and nothing else, returns a `*SyntaxError`, as `plutil` rejects such a file. v1 returned an empty dictionary. Input that holds only white space or comments is still an empty OpenStep dictionary, as it is for `plutil`.

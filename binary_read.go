@@ -471,10 +471,11 @@ func (p *binaryParser) readDict(off uint64) (*cfDict, valueShape) {
 		keys[i] = string(key)
 	}
 
-	return &cfDict{
-		keys:   keys,
-		values: objects[count:],
-	}, shape
+	dict := &cfDict{keys: keys, values: objects[count:]}
+	if hasRepeatedKey(keys) {
+		dict.keepFirstValues()
+	}
+	return dict, shape
 }
 
 func (p *binaryParser) readArray(off uint64) (*cfArray, valueShape) {
