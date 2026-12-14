@@ -55,8 +55,7 @@ func (e *invalidTargetError) Error() string {
 
 var errNotSettable = errors.New("plist: decode target cannot be set")
 
-// notXMLError makes Decode read a document that only looked like XML as text.
-// It is matched by type: errors.Is and errors.As would consult the Is and As methods of a reader's error.
+// notXMLError makes parse read a document that only looked like XML as text.
 type notXMLError struct{}
 
 func (notXMLError) Error() string {

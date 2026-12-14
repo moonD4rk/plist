@@ -39,7 +39,7 @@ func Example() {
 	fmt.Println("Property List:", string(data))
 
 	var decoded Base64String
-	_, err = plist.Unmarshal(data, &decoded)
+	err = plist.Unmarshal(data, &decoded)
 	if err != nil {
 		panic(err)
 	}

@@ -22,7 +22,7 @@ func TestXMLPlistDepthLimit(t *testing.T) {
 	b.WriteString("</plist>")
 
 	var out any
-	_, err := Unmarshal([]byte(b.String()), &out)
+	err := Unmarshal([]byte(b.String()), &out)
 	if err == nil {
 		t.Fatal("expected a parse error for deeply nested XML plist, got nil")
 	}
@@ -44,7 +44,7 @@ func TestTextPlistDepthLimit(t *testing.T) {
 	}
 
 	var out any
-	_, err := Unmarshal([]byte(b.String()), &out)
+	err := Unmarshal([]byte(b.String()), &out)
 	if err == nil {
 		t.Fatal("expected a parse error for deeply nested text plist, got nil")
 	}
@@ -107,7 +107,7 @@ func TestBplistDepthLimit(t *testing.T) {
 	data := buildDeepBplist(depth)
 
 	var out any
-	_, err := Unmarshal(data, &out)
+	err := Unmarshal(data, &out)
 	if err == nil {
 		t.Fatal("expected a parse error for deeply nested binary plist, got nil")
 	}
@@ -124,7 +124,7 @@ func TestBplistShallowStillParses(t *testing.T) {
 	// the hardening, guarding against an over-aggressive bounds/depth check.
 	data := buildDeepBplist(2)
 	var out any
-	if _, err := Unmarshal(data, &out); err != nil {
+	if err := Unmarshal(data, &out); err != nil {
 		t.Fatalf("valid shallow bplist failed to decode: %v", err)
 	}
 }
@@ -259,7 +259,7 @@ func TestBplistValueBudget(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			var out any
-			_, err := Unmarshal(tc.data, &out)
+			err := Unmarshal(tc.data, &out)
 			if err == nil {
 				t.Fatalf("Unmarshal of %d bytes succeeded, want %q", len(tc.data), tc.want)
 			}
@@ -274,7 +274,7 @@ func TestBplistSharedContainersWithinBudget(t *testing.T) {
 	const references, size = 5000, 100
 
 	var out [][]string
-	if _, err := Unmarshal(sharedArrayBplist(references, size), &out); err != nil {
+	if err := Unmarshal(sharedArrayBplist(references, size), &out); err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != references || len(out[references-1]) != size {
@@ -290,7 +290,7 @@ func TestBplistValueBudgetGrowsWithDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out []int
-	if _, err := Unmarshal(data, &out); err != nil {
+	if err := Unmarshal(data, &out); err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != elements {
@@ -307,7 +307,7 @@ func TestBplistValueBudgetGrowsWithDocument(t *testing.T) {
 	}
 	back := large
 	back.Data, back.ASCII, back.UTF16 = nil, "", ""
-	if _, err := Unmarshal(data, &back); err != nil {
+	if err := Unmarshal(data, &back); err != nil {
 		t.Fatal(err)
 	}
 	if len(back.Data) != elements || back.ASCII != large.ASCII || back.UTF16 != large.UTF16 {
@@ -331,7 +331,7 @@ func TestBplistSharedDataWithinBudget(t *testing.T) {
 		t.Fatalf("the document is %d bytes, want the data stored once", len(data))
 	}
 	var out [][]byte
-	if _, err := Unmarshal(data, &out); err != nil {
+	if err := Unmarshal(data, &out); err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != references || len(out[references-1]) != len(blob) {
@@ -366,7 +366,7 @@ func TestDecodeMemoryIsProportionalToInput(t *testing.T) {
 			data := []byte(tc.document)
 			var out any
 			var err error
-			allocated := allocatedBytes(func() { _, err = Unmarshal(data, &out) })
+			allocated := allocatedBytes(func() { err = Unmarshal(data, &out) })
 			if err != nil {
 				t.Fatal(err)
 			}
