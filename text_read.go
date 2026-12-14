@@ -147,6 +147,10 @@ func (p *textParser) parseDocument() (root cfValue, parseError error) {
 	if err != nil {
 		panic(err)
 	}
+	// White space or a comment alone is an empty dictionary, as it is for CoreFoundation; no input at all is not.
+	if input == "" {
+		panic(errors.New("empty document"))
+	}
 	p.input = input
 
 	value := p.parseRoot()

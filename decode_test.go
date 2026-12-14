@@ -376,3 +376,25 @@ func TestDecodeEmptyStream(t *testing.T) {
 		t.Errorf("Decode = %v with value %#v and format %v, want io.EOF", err, got, dec.Format())
 	}
 }
+
+func TestUnmarshalEmptyInput(t *testing.T) {
+	for _, input := range []string{"", "\xEF\xBB\xBF", "\xFE\xFF", "\xFF\xFE"} {
+		got := any("unchanged")
+		err := Unmarshal([]byte(input), &got)
+		var syntaxErr *SyntaxError
+		if !errors.As(err, &syntaxErr) || syntaxErr.Format != FormatOpenStep || got != "unchanged" {
+			t.Errorf("%q: decoded %#v with error %v, want an OpenStep syntax error", input, got, err)
+		}
+	}
+	if err := Unmarshal(nil, new(any)); err == nil {
+		t.Error("nil input: no error")
+	}
+
+	for _, input := range []string{" ", "\n", "\t\r\n ", "// comment", "/* comment */", "\xEF\xBB\xBF ", "\xFE\xFF\x00\x20"} {
+		var got any
+		format, err := unmarshalFormat([]byte(input), &got)
+		if err != nil || format != FormatOpenStep || !reflect.DeepEqual(got, map[string]any{}) {
+			t.Errorf("%q: decoded %#v as %v with error %v, want an empty dictionary", input, got, format, err)
+		}
+	}
+}

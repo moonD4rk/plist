@@ -66,9 +66,13 @@ Error texts changed as well:
 ### Reading from a Decoder
 
 - `Decode` reads from the reader's current position to its end. v1 seeked to the start first.
-- When no input is left, `Decode` returns `io.EOF`, as `json.Decoder` does. A second `Decode` therefore returns `io.EOF`, where v1 decoded the same document again. An empty stream also gives `io.EOF`. `Unmarshal` of empty input still gives an empty OpenStep dictionary.
+- When no input is left, `Decode` returns `io.EOF`, as `json.Decoder` does. A second `Decode` therefore returns `io.EOF`, where v1 decoded the same document again. An empty stream also gives `io.EOF`.
 - `Decode` holds the whole document in memory while it parses it. To read a property list that is part of a larger stream, give `NewDecoder` a reader limited to that part, such as an `io.LimitReader` or an `io.SectionReader`.
 - A read error is returned as it is. v1 wrapped it in a syntax error.
+
+### Empty input
+
+`Unmarshal` of input with no bytes, or with a byte order mark and nothing else, returns a `*SyntaxError`, as `plutil` rejects such a file. v1 returned an empty dictionary. Input that holds only white space or comments is still an empty OpenStep dictionary, as it is for `plutil`.
 
 ### The decode target
 

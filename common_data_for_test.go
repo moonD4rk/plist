@@ -900,14 +900,6 @@ var tests = []TestData{
 		SkipEncode: map[Format]bool{FormatOpenStep: true},
 	},
 	{
-		Name:  "Empty Text Document",
-		Value: map[string]any{}, // Defined to be an empty dictionary
-		Documents: map[Format][]byte{
-			FormatOpenStep: {},
-		},
-		SkipEncode: map[Format]bool{FormatOpenStep: true},
-	},
-	{
 		Name:  "Text document consisting of only whitespace",
 		Value: map[string]any{}, // Defined to be an empty dictionary
 		Documents: map[Format][]byte{
