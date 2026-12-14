@@ -103,6 +103,9 @@ func (w *binaryWriter) add(value cfValue) {
 func (w *binaryWriter) write(b []byte) {
 	n, err := w.out.Write(b)
 	w.written += uint64(n)
+	if err == nil && n < len(b) {
+		err = io.ErrShortWrite
+	}
 	if err != nil {
 		panic(plistError{err})
 	}

@@ -2,6 +2,7 @@ package plist
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"reflect"
@@ -211,6 +212,30 @@ func TestIndentMustBeSpacesAndTabs(t *testing.T) {
 			if _, err := MarshalIndent(value, format, indent); err == nil {
 				t.Errorf("%s with indent %q: MarshalIndent succeeded", format, indent)
 			}
+		}
+	}
+}
+
+// shortWriter breaks the io.Writer contract: it takes at most limit bytes of a write and reports no error.
+type shortWriter struct{ limit int }
+
+func (w shortWriter) Write(b []byte) (int, error) {
+	if len(b) > w.limit {
+		return w.limit, nil
+	}
+	return len(b), nil
+}
+
+func TestEncodeReportsShortWrites(t *testing.T) {
+	value := map[string]string{"key": strings.Repeat("v", 100)}
+	for _, format := range allFormats {
+		for _, limit := range []int{0, 1, 7} {
+			if err := NewEncoder(shortWriter{limit}, format).Encode(value); !errors.Is(err, io.ErrShortWrite) {
+				t.Errorf("%s to a writer that takes %d bytes: error %v, want %v", format, limit, err, io.ErrShortWrite)
+			}
+		}
+		if err := NewEncoder(shortWriter{1 << 20}, format).Encode(value); err != nil {
+			t.Errorf("%s to a writer that takes everything: %v", format, err)
 		}
 	}
 }

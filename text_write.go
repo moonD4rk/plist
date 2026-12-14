@@ -49,7 +49,11 @@ func newTextWriter(w io.Writer, format Format, indent string) *textWriter {
 }
 
 func (w *textWriter) write(b []byte) {
-	if _, err := w.out.Write(b); err != nil {
+	n, err := w.out.Write(b)
+	if err == nil && n < len(b) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
 		panic(plistError{err})
 	}
 }
