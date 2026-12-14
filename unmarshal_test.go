@@ -1,6 +1,7 @@
 package plist
 
 import (
+	"errors"
 	"math"
 	"reflect"
 	"sync"
@@ -239,5 +240,46 @@ func TestUnmarshalNumbersIntoAny(t *testing.T) {
 	want := []any{int64(1), int64(-1), int64(math.MaxInt64), uint64(math.MaxInt64 + 1), 1.5}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("decoded %#v, want %#v", got, want)
+	}
+}
+
+func TestUnmarshalNumberOutOfRange(t *testing.T) {
+	tests := []struct {
+		value  string
+		target any
+	}{
+		{"<integer>128</integer>", new(int8)},
+		{"<integer>-129</integer>", new(int8)},
+		{"<integer>9223372036854775808</integer>", new(int64)},
+		{"<integer>256</integer>", new(uint8)},
+		{"<integer>-1</integer>", new(uint64)},
+		{"<real>1e39</real>", new(float32)},
+		{"<real>-1e39</real>", new(float32)},
+		{"<dict><key>CF$UID</key><integer>300</integer></dict>", new(int8)},
+	}
+	for _, tc := range tests {
+		document := xmlPreamble + `<plist version="1.0">` + tc.value + `</plist>`
+		err := Unmarshal([]byte(document), tc.target)
+		var typeErr *UnmarshalTypeError
+		if !errors.As(err, &typeErr) || typeErr.Type != reflect.TypeOf(tc.target).Elem() {
+			t.Errorf("%s into %T: error %v with value %v, want an UnmarshalTypeError", tc.value, tc.target, err, reflect.ValueOf(tc.target).Elem())
+		}
+	}
+
+	var limits struct {
+		I8  int8
+		U8  uint8
+		F32 float32
+		Inf float32
+	}
+	document := xmlPreamble + `<plist version="1.0"><dict><key>I8</key><integer>-128</integer><key>U8</key><integer>255</integer>` +
+		`<key>F32</key><real>3.4e38</real><key>Inf</key><real>-inf</real></dict></plist>`
+	if err := Unmarshal([]byte(document), &limits); err != nil || limits.I8 != -128 || limits.U8 != 255 || limits.F32 != 3.4e38 || !math.IsInf(float64(limits.Inf), -1) {
+		t.Errorf("values at the limits decoded as %+v with error %v", limits, err)
+	}
+
+	var coerced struct{ I8 int8 }
+	if err := Unmarshal([]byte(`{I8 = 128;}`), &coerced); err == nil || coerced.I8 != 0 {
+		t.Errorf("OpenStep 128 into int8: got %d with error %v, want an error", coerced.I8, err)
 	}
 }

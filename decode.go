@@ -132,8 +132,7 @@ func startsWithTag(data []byte) bool {
 //	map[string]any, for plist dictionaries
 //
 // If a property list value is not appropriate for a given value type, Unmarshal aborts immediately and returns an error.
-// The range of a number is not checked: an integer that does not fit the target type is truncated, and a real
-// that does not fit a float32 becomes an infinity.
+// So does a number outside the range of its target type; a real stored in a float32 is rounded to float32 precision.
 //
 // As Go does not support 128-bit types, and we don't want to pretend we're giving the user integer types (as opposed to
 // secretly passing them structs), Unmarshal will drop the high 64 bits of any 128-bit integers encoded in binary property lists.
@@ -142,7 +141,8 @@ func startsWithTag(data []byte) bool {
 // When Unmarshal encounters an OpenStep property list, it will enter a relaxed parsing mode: OpenStep property lists can only store
 // plain old data as strings, so we will attempt to recover integer, floating-point, boolean and date values wherever they are necessary.
 // (for example, if Unmarshal attempts to unmarshal an OpenStep property list into a time.Time, it will try to parse the string it
-// receives as a time.) Integers must be decimal, and booleans are read by strconv.ParseBool.
+// receives as a time.) Integers must be decimal and in the range of the target type, and booleans are read by
+// strconv.ParseBool.
 //
 // Unmarshal recognizes a binary property list by its magic number. It reads a document as XML if the
 // first character after an optional byte order mark and white space is '<', and as OpenStep or GNUstep
@@ -235,15 +235,15 @@ func (d *Decoder) unmarshalTime(date cfDate, dst reflect.Value) {
 func (d *Decoder) unmarshalCoerced(s string, dst reflect.Value) {
 	switch dst.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		i := must(strconv.ParseInt(s, 10, 64))
+		i := must(strconv.ParseInt(s, 10, dst.Type().Bits()))
 		settable(dst).SetInt(i)
 		return
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		i := must(strconv.ParseUint(s, 10, 64))
+		i := must(strconv.ParseUint(s, 10, dst.Type().Bits()))
 		settable(dst).SetUint(i)
 		return
 	case reflect.Float32, reflect.Float64:
-		f := must(strconv.ParseFloat(s, 64))
+		f := must(strconv.ParseFloat(s, dst.Type().Bits()))
 		settable(dst).SetFloat(f)
 		return
 	case reflect.Bool:
@@ -328,21 +328,12 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 
 		panic(incompatibleTypeError)
 	case *cfInteger:
-		switch dst.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			settable(dst).SetInt(int64(src.value))
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-			settable(dst).SetUint(src.value)
-		default:
-			panic(incompatibleTypeError)
-		}
+		storeInteger(dst, src.signed, src.value, incompatibleTypeError)
 	case *cfReal:
-		if dst.Kind() == reflect.Float32 || dst.Kind() == reflect.Float64 {
-			// TODO: Consider warning on a downcast (storing a 64-bit value in a 32-bit reflect)
-			settable(dst).SetFloat(src.value)
-		} else {
+		if dst.Kind() != reflect.Float32 && dst.Kind() != reflect.Float64 || dst.OverflowFloat(src.value) {
 			panic(incompatibleTypeError)
 		}
+		settable(dst).SetFloat(src.value)
 	case cfBool:
 		if dst.Kind() == reflect.Bool {
 			settable(dst).SetBool(bool(src))
@@ -371,22 +362,29 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 			panic(incompatibleTypeError)
 		}
 	case cfUID:
-		if dst.Type() == uidType {
-			settable(dst).SetUint(uint64(src))
-		} else {
-			switch dst.Kind() {
-			case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-				settable(dst).SetInt(int64(src))
-			case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-				settable(dst).SetUint(uint64(src))
-			default:
-				panic(incompatibleTypeError)
-			}
-		}
+		storeInteger(dst, false, uint64(src), incompatibleTypeError)
 	case *cfArray:
 		d.unmarshalArray(src, dst)
 	case *cfDict:
 		d.unmarshalDict(src, dst)
+	}
+}
+
+// A negative n is in two's complement, as cfInteger holds it.
+func storeInteger(dst reflect.Value, negative bool, n uint64, err error) {
+	switch dst.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		if !negative && n > math.MaxInt64 || dst.OverflowInt(int64(n)) {
+			panic(err)
+		}
+		settable(dst).SetInt(int64(n))
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		if negative || dst.OverflowUint(n) {
+			panic(err)
+		}
+		settable(dst).SetUint(n)
+	default:
+		panic(err)
 	}
 }
 
