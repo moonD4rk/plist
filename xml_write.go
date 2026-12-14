@@ -56,7 +56,7 @@ func (w *xmlWriter) writeDocument(root cfValue) {
 	w.writeValue(root)
 	w.closeTag(xmlPlistTag)
 	if err := w.out.Flush(); err != nil {
-		panic(err)
+		panic(plistError{err})
 	}
 }
 
@@ -87,7 +87,7 @@ func (w *xmlWriter) writeElement(tag, text string) {
 	w.writeString(tag)
 	w.writeByte('>')
 	if err := xml.EscapeText(w.out, []byte(text)); err != nil {
-		panic(err)
+		panic(plistError{err})
 	}
 	w.writeString("</")
 	w.writeString(tag)
@@ -121,7 +121,7 @@ func (w *xmlWriter) writeValue(value cfValue) {
 		}
 		w.writeElement(xmlDataTag, base64.StdEncoding.EncodeToString(value))
 	case cfDate:
-		w.writeElement(xmlDateTag, time.Time(value).In(time.UTC).Format(time.RFC3339))
+		w.writeElement(xmlDateTag, time.Time(value).In(time.UTC).Format(xmlDateLayout))
 	case *cfDict:
 		w.writeDict(value)
 	case *cfArray:

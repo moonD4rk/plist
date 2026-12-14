@@ -6,7 +6,6 @@ import (
 	"io"
 	"math"
 	"reflect"
-	"runtime"
 	"strconv"
 	"time"
 )
@@ -50,14 +49,7 @@ func (d *Decoder) Format() Format {
 func (d *Decoder) decode(data []byte, v any) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			if _, ok := r.(runtime.Error); ok {
-				panic(r)
-			}
-			if rerr, ok := r.(error); ok {
-				err = rerr
-			} else {
-				panic(r)
-			}
+			err = recovered(r)
 		}
 	}()
 
@@ -116,7 +108,8 @@ func startsWithTag(data []byte) bool {
 //     slices decoded from it then share memory, so copy such a slice before changing its bytes.
 //   - A date is stored in a time.Time.
 //   - A string is stored in a string, or passed to UnmarshalText if the value implements
-//     encoding.TextUnmarshaler.
+//     encoding.TextUnmarshaler. A binary property list can store a string once and refer to it from
+//     several places; UnmarshalText is then given the same bytes each time, and must not change them.
 //
 // To decode into an interface value that holds a non-nil pointer, Unmarshal decodes into the value
 // the pointer points to. Into any other empty interface value, it stores one of the following:
@@ -130,37 +123,54 @@ func startsWithTag(data []byte) bool {
 //	[]any, for plist arrays
 //	map[string]any, for plist dictionaries
 //
-// If a property list value is not appropriate for a given value type, Unmarshal aborts immediately and returns an error.
-// So does a number outside the range of its target type; a real stored in a float32 is rounded to float32 precision.
+// If a property list value is not appropriate for the Go value it is stored in, Unmarshal stops and
+// returns an error. So does a number outside the range of its target type; a real stored in a float32
+// is rounded to float32 precision.
 //
-// As Go does not support 128-bit types, and we don't want to pretend we're giving the user integer types (as opposed to
-// secretly passing them structs), Unmarshal will drop the high 64 bits of any 128-bit integers encoded in binary property lists.
-// (This is important because CoreFoundation serializes some large 64-bit values as 128-bit values with an empty high half.)
+// A binary property list can hold a 128-bit integer, which is how CoreFoundation writes the numbers from
+// 2^63 to 2^64-1. Go has no such type, so a 128-bit integer outside the range -2^63 to 2^64-1 makes the
+// document malformed.
 //
-// When Unmarshal encounters an OpenStep property list, it will enter a relaxed parsing mode: OpenStep property lists can only store
-// plain old data as strings, so we will attempt to recover integer, floating-point, boolean and date values wherever they are necessary.
-// (for example, if Unmarshal attempts to unmarshal an OpenStep property list into a time.Time, it will try to parse the string it
-// receives as a time.) Integers must be decimal and in the range of the target type, and booleans are read by
-// strconv.ParseBool.
+// An OpenStep property list stores every value as a string. Unmarshal parses such a string as the
+// number, boolean or date that the Go value it is stored in needs: integers in decimal and in the range
+// of the target type, reals with strconv.ParseFloat, booleans with strconv.ParseBool, and dates in the
+// layout "2006-01-02 15:04:05 -0700".
+//
+// If a dictionary has a key twice, Unmarshal keeps the value CoreFoundation keeps: the last one in an XML
+// or a text document, and the first one in a binary document.
 //
 // Unmarshal recognizes a binary property list by its magic number. It reads a document as XML if the
 // first character after an optional byte order mark and white space is '<', and as OpenStep or GNUstep
-// text otherwise, or if the first XML element is not one a property list has. An XML document is not
+// text otherwise, or if the first XML element is not one a property list has. Empty input, or a byte order
+// mark alone, is not a property list, while white space or a comment alone is an empty dictionary. An XML document is not
 // well-formed if it ends before its root element closes, if its plist element holds more than one value,
-// or if a key in a dictionary has no value.
+// if a key in a dictionary has no value, if anything but white space, comments and processing
+// instructions stands between its elements, or if an element that holds a value has more in it than text.
+// A date has the form 2006-01-02T15:04:05Z, and a real is a decimal number, "nan", or "inf" or "infinity"
+// with an optional sign. An element name with a namespace prefix is not a property list element.
+//
+// In OpenStep and GNUstep strings, a \U escape stands for a UTF-16 code unit, so a character above
+// U+FFFF takes two of them. Two escapes are read as the format of the document has them, and a text
+// document is a GNUstep one if a GNUstep value such as <*I5> stands anywhere in it. In an OpenStep
+// document an octal escape stands for a byte in the NeXTSTEP encoding, as in CoreFoundation: \351 is Ø,
+// and \376 and \377 stand for nothing and are malformed. In a GNUstep document it stands for the
+// character of that number, so \351 is é, and \u is read like \U.
 //
 // Unmarshal returns a *SyntaxError for a document that is not a well-formed property list, and an
 // *UnmarshalTypeError for a value that does not fit the Go value that takes its place: a value of
 // another type, a number out of its range, an array longer than a Go array, a dictionary for a map
 // whose keys are not strings, or an OpenStep string that does not parse as the value it is stored in.
-// It returns the error of an UnmarshalPlist or UnmarshalText method as it is.
+// An error of an UnmarshalPlist or UnmarshalText method is returned so that errors.Is and errors.As find
+// it, and a panic in one is not recovered. An UnmarshalPlist method must not pass its own receiver to the
+// callback it is given, which would call the method again without end.
 //
 // Unmarshal limits the work a document can ask for, and the error for a document over a limit wraps
-// ErrLimitExceeded. Containers nested deeper than about 128 levels are over the limit. A binary property
-// list has a budget, the larger of its size in bytes and 524288. It is over the limit if reading its
-// objects takes more object references and bytes of strings and data than the budget, which happens only
-// when objects overlap, or if it expands to more values than the budget once every reference to a shared
-// object is followed. A binary property list that shares no containers stays within the budget whatever its size.
+// ErrLimitExceeded. Arrays and dictionaries may be nested only so deep, in every format. A binary property
+// list has a budget, the larger of its size in bytes and a fixed allowance. It is over the limit if reading
+// its objects takes more object references and bytes of strings and data than the budget, which happens
+// only when objects overlap, or if it expands to more values than the budget once every reference to a
+// shared object is followed. A binary property list that shares no containers stays within the budget
+// whatever its size. Today the depth is 128 and the allowance 524288; neither number is part of the API.
 func Unmarshal(data []byte, v any) error {
 	var d Decoder
 	return d.decode(data, v)
@@ -168,7 +178,7 @@ func Unmarshal(data []byte, v any) error {
 
 func settable(dst reflect.Value) reflect.Value {
 	if !dst.CanSet() {
-		panic(errNotSettable)
+		panic(plistError{errNotSettable})
 	}
 	return dst
 }
@@ -176,15 +186,12 @@ func settable(dst reflect.Value) reflect.Value {
 func (d *Decoder) unmarshalInto(src cfValue, v any) {
 	target := reflect.ValueOf(v)
 	if target.Kind() != reflect.Ptr || target.IsNil() {
-		panic(&invalidTargetError{typ: reflect.TypeOf(v)})
+		panic(plistError{&invalidTargetError{typ: reflect.TypeOf(v)}})
 	}
 	d.unmarshal(src, target)
 }
 
-var (
-	uidType    = reflect.TypeOf(UID(0))
-	stringType = reflect.TypeOf("")
-)
+var uidType = reflect.TypeOf(UID(0))
 
 func isEmptyInterface(v reflect.Value) bool {
 	return v.Kind() == reflect.Interface && v.NumMethod() == 0
@@ -194,28 +201,21 @@ func (d *Decoder) unmarshalUnmarshaler(src cfValue, u Unmarshaler) {
 	err := u.UnmarshalPlist(func(i any) (err error) {
 		defer func() {
 			if r := recover(); r != nil {
-				if _, ok := r.(runtime.Error); ok {
-					panic(r)
-				}
-				if rerr, ok := r.(error); ok {
-					err = rerr
-				} else {
-					panic(r)
-				}
+				err = recovered(r)
 			}
 		}()
 		d.unmarshalInto(src, i)
 		return err
 	})
 	if err != nil {
-		panic(err)
+		panic(plistError{err})
 	}
 }
 
-func (d *Decoder) unmarshalTextUnmarshaler(text cfString, tu encoding.TextUnmarshaler) {
-	err := tu.UnmarshalText([]byte(text))
+func (d *Decoder) unmarshalTextUnmarshaler(text []byte, tu encoding.TextUnmarshaler) {
+	err := tu.UnmarshalText(text)
 	if err != nil {
-		panic(err)
+		panic(plistError{err})
 	}
 }
 
@@ -226,7 +226,7 @@ func (d *Decoder) unmarshalTime(date cfDate, dst reflect.Value) {
 func (d *Decoder) unmarshalCoerced(s string, dst reflect.Value) {
 	check := func(err error) {
 		if err != nil {
-			panic(&UnmarshalTypeError{Value: "string", Type: dst.Type()})
+			panic(plistError{&UnmarshalTypeError{Value: "string", Type: dst.Type()}})
 		}
 	}
 	switch dst.Kind() {
@@ -259,8 +259,19 @@ func (d *Decoder) unmarshalCoerced(s string, dst reflect.Value) {
 		}
 		fallthrough
 	default:
-		panic(&UnmarshalTypeError{Value: "string", Type: dst.Type()})
+		panic(plistError{&UnmarshalTypeError{Value: "string", Type: dst.Type()}})
 	}
+}
+
+// openStepUID returns the UID that a dictionary of an OpenStep document stands for. Only the decoder
+// can tell: a text document shows its format once it is read to the end.
+func (d *Decoder) openStepUID(src cfValue) cfValue {
+	if dict, ok := src.(*cfDict); ok && d.coerceStrings {
+		if uid, ok := dict.stringUID(); ok {
+			return uid
+		}
+	}
+	return src
 }
 
 // indirect follows pointers, allocating nil ones, and the non-nil pointer an interface holds.
@@ -299,8 +310,9 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 		return
 	}
 	if !dst.IsValid() {
-		panic(errNotSettable)
+		panic(plistError{errNotSettable})
 	}
+	src = d.openStepUID(src)
 
 	dst = indirect(dst)
 	if isEmptyInterface(dst) {
@@ -322,15 +334,18 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 			d.unmarshalTime(date, dst)
 			return
 		}
-		panic(incompatibleTypeError)
+		panic(plistError{incompatibleTypeError})
 	}
 
 	if dst.Type() != timeType {
 		if tu, ok := implementation[encoding.TextUnmarshaler](dst); ok {
-			if str, ok := src.(cfString); ok {
-				d.unmarshalTextUnmarshaler(str, tu)
-			} else {
-				panic(incompatibleTypeError)
+			switch src := src.(type) {
+			case cfString:
+				d.unmarshalTextUnmarshaler([]byte(src), tu)
+			case *cfSharedString:
+				d.unmarshalTextUnmarshaler(src.bytes(), tu)
+			default:
+				panic(plistError{incompatibleTypeError})
 			}
 			return
 		}
@@ -349,28 +364,33 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 			return
 		}
 
-		panic(incompatibleTypeError)
+		panic(plistError{incompatibleTypeError})
+	case *cfSharedString:
+		if dst.Kind() != reflect.String {
+			panic(plistError{incompatibleTypeError})
+		}
+		settable(dst).SetString(src.value)
 	case *cfInteger:
 		storeInteger(dst, src.signed && int64(src.value) < 0, src.value, incompatibleTypeError)
 	case *cfReal:
 		if dst.Kind() != reflect.Float32 && dst.Kind() != reflect.Float64 ||
 			dst.Kind() == reflect.Float32 && overflowsFloat32(src.value) {
-			panic(incompatibleTypeError)
+			panic(plistError{incompatibleTypeError})
 		}
 		settable(dst).SetFloat(src.value)
 	case cfBool:
 		if dst.Kind() == reflect.Bool {
 			settable(dst).SetBool(bool(src))
 		} else {
-			panic(incompatibleTypeError)
+			panic(plistError{incompatibleTypeError})
 		}
 	case cfData:
 		if dst.Kind() != reflect.Slice && dst.Kind() != reflect.Array {
-			panic(incompatibleTypeError)
+			panic(plistError{incompatibleTypeError})
 		}
 
 		if typ.Elem().Kind() != reflect.Uint8 {
-			panic(incompatibleTypeError)
+			panic(plistError{incompatibleTypeError})
 		}
 
 		b := []byte(src)
@@ -379,13 +399,13 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 			settable(dst).SetBytes(b)
 		case reflect.Array:
 			if dst.Len() < len(b) {
-				panic(incompatibleTypeError)
+				panic(plistError{incompatibleTypeError})
 			}
 			array := reflect.New(settable(dst).Type()).Elem()
 			copy(array.Bytes(), b)
 			dst.Set(array)
 		default:
-			panic(incompatibleTypeError)
+			panic(plistError{incompatibleTypeError})
 		}
 	case cfUID:
 		storeInteger(dst, false, uint64(src), incompatibleTypeError)
@@ -406,16 +426,16 @@ func storeInteger(dst reflect.Value, negative bool, n uint64, err error) {
 	switch dst.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		if !negative && n > math.MaxInt64 || dst.OverflowInt(int64(n)) {
-			panic(err)
+			panic(plistError{err})
 		}
 		settable(dst).SetInt(int64(n))
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		if negative || dst.OverflowUint(n) {
-			panic(err)
+		if negative || dst.OverflowUint(n) || dst.Type() == uidType && n > math.MaxUint32 {
+			panic(plistError{err})
 		}
 		settable(dst).SetUint(n)
 	default:
-		panic(err)
+		panic(plistError{err})
 	}
 }
 
@@ -429,7 +449,7 @@ func (d *Decoder) unmarshalArray(a *cfArray, dst reflect.Value) {
 		dst.Set(slice)
 	case reflect.Array:
 		if len(a.values) > dst.Len() {
-			panic(&UnmarshalTypeError{Value: a.typeName(), Type: dst.Type()})
+			panic(plistError{&UnmarshalTypeError{Value: a.typeName(), Type: dst.Type()}})
 		}
 		array := reflect.New(settable(dst).Type()).Elem()
 		for i, value := range a.values {
@@ -437,7 +457,7 @@ func (d *Decoder) unmarshalArray(a *cfArray, dst reflect.Value) {
 		}
 		dst.Set(array)
 	default:
-		panic(&UnmarshalTypeError{Value: a.typeName(), Type: dst.Type()})
+		panic(plistError{&UnmarshalTypeError{Value: a.typeName(), Type: dst.Type()}})
 	}
 }
 
@@ -446,7 +466,7 @@ func (d *Decoder) unmarshalDict(dict *cfDict, dst reflect.Value) {
 	switch dst.Kind() {
 	case reflect.Struct:
 		if typ == timeType {
-			panic(&UnmarshalTypeError{Value: dict.typeName(), Type: typ})
+			panic(plistError{&UnmarshalTypeError{Value: dict.typeName(), Type: typ}})
 		}
 		entries := make(map[string]cfValue, len(dict.keys))
 		for i, key := range dict.keys {
@@ -459,8 +479,8 @@ func (d *Decoder) unmarshalDict(dict *cfDict, dst reflect.Value) {
 			}
 		}
 	case reflect.Map:
-		if !stringType.ConvertibleTo(typ.Key()) {
-			panic(&UnmarshalTypeError{Value: dict.typeName(), Type: typ})
+		if typ.Key().Kind() != reflect.String {
+			panic(plistError{&UnmarshalTypeError{Value: dict.typeName(), Type: typ}})
 		}
 		if dst.IsNil() {
 			settable(dst).Set(reflect.MakeMap(typ))
@@ -473,15 +493,17 @@ func (d *Decoder) unmarshalDict(dict *cfDict, dst reflect.Value) {
 			dst.SetMapIndex(mapKey, mapElem)
 		}
 	default:
-		panic(&UnmarshalTypeError{Value: dict.typeName(), Type: typ})
+		panic(plistError{&UnmarshalTypeError{Value: dict.typeName(), Type: typ}})
 	}
 }
 
 /* *Interface is modeled after encoding/json */
 func (d *Decoder) valueInterface(src cfValue) any {
-	switch src := src.(type) {
+	switch src := d.openStepUID(src).(type) {
 	case cfString:
 		return string(src)
+	case *cfSharedString:
+		return src.value
 	case *cfInteger:
 		if src.signed || src.value <= math.MaxInt64 {
 			return int64(src.value)

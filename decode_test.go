@@ -376,3 +376,77 @@ func TestDecodeEmptyStream(t *testing.T) {
 		t.Errorf("Decode = %v with value %#v and format %v, want io.EOF", err, got, dec.Format())
 	}
 }
+
+func TestUnmarshalEmptyInput(t *testing.T) {
+	for _, input := range []string{"", "\xEF\xBB\xBF", "\xFE\xFF", "\xFF\xFE"} {
+		got := any("unchanged")
+		err := Unmarshal([]byte(input), &got)
+		var syntaxErr *SyntaxError
+		if !errors.As(err, &syntaxErr) || syntaxErr.Format != FormatOpenStep || got != "unchanged" {
+			t.Errorf("%q: decoded %#v with error %v, want an OpenStep syntax error", input, got, err)
+		}
+	}
+	if err := Unmarshal(nil, new(any)); err == nil {
+		t.Error("nil input: no error")
+	}
+
+	for _, input := range []string{" ", "\n", "\t\r\n ", "// comment", "/* comment */", "\xEF\xBB\xBF ", "\xFE\xFF\x00\x20"} {
+		var got any
+		format, err := unmarshalFormat([]byte(input), &got)
+		if err != nil || format != FormatOpenStep || !reflect.DeepEqual(got, map[string]any{}) {
+			t.Errorf("%q: decoded %#v as %v with error %v, want an empty dictionary", input, got, format, err)
+		}
+	}
+}
+
+func TestDuplicateDictionaryKeys(t *testing.T) {
+	binaryDict := func(keys ...string) []byte {
+		root := bplistCount(markerDict, len(keys))
+		objects := [][]byte{nil}
+		for i, key := range keys {
+			root = append(root, 0, byte(1+i))
+			objects = append(objects, append(bplistCount(markerASCII, len(key)), key...))
+		}
+		for i := range keys {
+			root = append(root, 0, byte(1+len(keys)+i))
+			objects = append(objects, []byte{markerInt, byte(i)})
+		}
+		objects[0] = root
+		return assembleBplist(objects, sequentialIDs(len(objects)))
+	}
+	many := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"}
+
+	// plutil reads each of these the same way.
+	tests := []struct {
+		name     string
+		document []byte
+		want     map[string]any
+	}{
+		{"XML keeps the last", []byte(`<plist><dict><key>k</key><integer>0</integer><key>k</key><integer>1</integer></dict></plist>`), map[string]any{"k": int64(1)}},
+		{"OpenStep keeps the last", []byte(`{k = 0; j = x; "k" = 1;}`), map[string]any{"k": "1", "j": "x"}},
+		{"GNUstep keeps the last", []byte(`{k = <*I0>; k = <*I1>;}`), map[string]any{"k": int64(1)}},
+		{"strings file keeps the last", []byte(`"k" = "0"; "k" = "1";`), map[string]any{"k": "1"}},
+		{"binary keeps the first", binaryDict("k", "k"), map[string]any{"k": int64(0)}},
+		{"binary, three of them", binaryDict("k", "j", "k", "k"), map[string]any{"k": int64(0), "j": int64(1)}},
+		{"binary, many keys", binaryDict(append(many, "c", "a")...), map[string]any{
+			"a": int64(0), "b": int64(1), "c": int64(2), "d": int64(3), "e": int64(4), "f": int64(5),
+			"g": int64(6), "h": int64(7), "i": int64(8), "j": int64(9), "k": int64(10), "l": int64(11),
+		}},
+		{"binary without one", binaryDict("k", "K"), map[string]any{"k": int64(0), "K": int64(1)}},
+	}
+	for _, tc := range tests {
+		var got any
+		if err := Unmarshal(tc.document, &got); err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: decoded %#v with error %v, want %#v", tc.name, got, err, tc.want)
+		}
+	}
+
+	var fields struct{ K int }
+	if err := Unmarshal(binaryDict("K", "K"), &fields); err != nil || fields.K != 0 {
+		t.Errorf("binary into a struct: decoded %d with error %v, want 0", fields.K, err)
+	}
+	typed := map[string]int{}
+	if err := Unmarshal(binaryDict("K", "K"), &typed); err != nil || typed["K"] != 0 {
+		t.Errorf("binary into a map: decoded %v with error %v, want 0", typed, err)
+	}
+}

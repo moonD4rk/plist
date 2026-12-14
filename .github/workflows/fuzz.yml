@@ -1,0 +1,42 @@
+name: Fuzz
+
+on:
+  pull_request:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - FuzzUnmarshalXML
+          - FuzzUnmarshalBinary
+          - FuzzUnmarshalOpenStep
+          - FuzzUnmarshalGNUstep
+          - FuzzReencode
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Fuzz
+        env:
+          FUZZTIME: ${{ github.event_name == 'pull_request' && '30s' || '15m' }}
+        run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime "$FUZZTIME" .
+
+      - name: Upload the failing input
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: testdata/fuzz/${{ matrix.target }}/

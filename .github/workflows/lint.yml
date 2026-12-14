@@ -33,6 +33,16 @@ jobs:
             exit 1
           fi
 
+      - name: Check that the module has no dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          DEPS=$(go list -m all | tail -n +2)
+          if [ -n "$DEPS" ]; then
+            echo "::error::the module must not depend on other modules"
+            echo "$DEPS"
+            exit 1
+          fi
+
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v8
         with:

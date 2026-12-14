@@ -2,8 +2,10 @@ package plist
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -165,56 +167,75 @@ func TestFormatString(t *testing.T) {
 	}
 }
 
-// TestAstralRuneMarshal pins the full contract for a string with an astral-plane
-// rune (>= U+10000, e.g. an emoji): no generator may crash. XML and Binary
-// round-trip it faithfully, but OpenStep/GNUStep do NOT — that old text format
-// encodes UTF-16 code units (an astral rune is a surrogate pair of two 4-digit
-// \U escapes) and this package's text parser reads only 4 hex digits, so the
-// rune is lossy there. If the OpenStep/GNUStep assertions below ever start
-// failing because the value now round-trips, someone implemented surrogate
-// pairs — update this test to assert faithful round-trip instead.
 func TestAstralRuneMarshal(t *testing.T) {
 	const value = "grin \U0001F600 end"
-
-	// XML and Binary are faithful.
-	for _, f := range []Format{FormatXML, FormatBinary} {
-		f := f
-		t.Run(f.String(), func(t *testing.T) {
-			b, err := Marshal(map[string]string{"e": value}, f)
-			if err != nil {
-				t.Fatalf("Marshal(%s): %v", f.String(), err)
-			}
-			var out map[string]string
-			if err := Unmarshal(b, &out); err != nil {
-				t.Fatalf("Unmarshal(%s): %v", f.String(), err)
-			}
-			if out["e"] != value {
-				t.Fatalf("%s round-trip mismatch: got %q want %q", f.String(), out["e"], value)
-			}
-		})
+	for _, f := range allFormats {
+		b, err := Marshal(map[string]string{"e": value}, f)
+		if err != nil {
+			t.Fatalf("Marshal(%s): %v", f, err)
+		}
+		var out map[string]string
+		if err := Unmarshal(b, &out); err != nil || out["e"] != value {
+			t.Errorf("%s: decoded %q with error %v, want %q", f, out["e"], err, value)
+		}
 	}
 
-	// OpenStep/GNUStep must not panic, but astral runes are knowingly lossy.
 	for _, f := range []Format{FormatOpenStep, FormatGNUstep} {
-		f := f
-		t.Run(f.String(), func(t *testing.T) {
-			defer func() {
-				if r := recover(); r != nil {
-					t.Fatalf("Marshal(%s) panicked on astral rune: %v", f.String(), r)
-				}
-			}()
-			b, err := Marshal(map[string]string{"e": value}, f)
+		data, err := Marshal(value, f)
+		if want := `"grin \Ud83d\Ude00 end"`; err != nil || string(data) != want {
+			t.Errorf("%s: encoded %s with error %v, want %s", f, data, err, want)
+		}
+	}
+}
+
+func TestIndentMustBeSpacesAndTabs(t *testing.T) {
+	value := map[string][]string{"k": {"a", "b"}}
+	for _, format := range allFormats {
+		for _, indent := range []string{"", " ", "\t", "    ", " \t "} {
+			data, err := MarshalIndent(value, format, indent)
 			if err != nil {
-				t.Fatalf("Marshal(%s): %v", f.String(), err)
+				t.Errorf("%s with indent %q: %v", format, indent, err)
+				continue
 			}
-			var out map[string]string
-			if err := Unmarshal(b, &out); err != nil {
-				t.Fatalf("Unmarshal(%s): %v", f.String(), err)
+			var got map[string][]string
+			if err := Unmarshal(data, &got); err != nil || !reflect.DeepEqual(got, value) {
+				t.Errorf("%s with indent %q: read back %v with error %v", format, indent, got, err)
 			}
-			if out["e"] == value {
-				t.Fatalf("%s now round-trips astral runes faithfully — update this test to assert it", f.String())
+		}
+		for _, indent := range []string{"x", "<", "--", "\n", "\r", " x", "\u00a0", "\u2028", "/*", "\x00"} {
+			var buf bytes.Buffer
+			enc := NewEncoder(&buf, format)
+			enc.SetIndent(indent)
+			if err := enc.Encode(value); err == nil || buf.Len() != 0 {
+				t.Errorf("%s with indent %q: Encode wrote %q with error %v, want an error and no output", format, indent, buf.Bytes(), err)
 			}
-			t.Logf("%s astral round-trip is lossy (documented limitation): %q -> %q", f.String(), value, out["e"])
-		})
+			if _, err := MarshalIndent(value, format, indent); err == nil {
+				t.Errorf("%s with indent %q: MarshalIndent succeeded", format, indent)
+			}
+		}
+	}
+}
+
+// shortWriter breaks the io.Writer contract: it takes at most limit bytes of a write and reports no error.
+type shortWriter struct{ limit int }
+
+func (w shortWriter) Write(b []byte) (int, error) {
+	if len(b) > w.limit {
+		return w.limit, nil
+	}
+	return len(b), nil
+}
+
+func TestEncodeReportsShortWrites(t *testing.T) {
+	value := map[string]string{"key": strings.Repeat("v", 100)}
+	for _, format := range allFormats {
+		for _, limit := range []int{0, 1, 7} {
+			if err := NewEncoder(shortWriter{limit}, format).Encode(value); !errors.Is(err, io.ErrShortWrite) {
+				t.Errorf("%s to a writer that takes %d bytes: error %v, want %v", format, limit, err, io.ErrShortWrite)
+			}
+		}
+		if err := NewEncoder(shortWriter{1 << 20}, format).Encode(value); err != nil {
+			t.Errorf("%s to a writer that takes everything: %v", format, err)
+		}
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -51,18 +52,14 @@ var gnustepQuoted = byteSet{
 	0xffffffffffffffff,
 }
 
-var whitespaceSet = byteSet{
-	0x0000000100003f00,
-	0x0000000000000000,
-	0x0000000000000000,
-	0x0000000000000000,
+// isSpace reports the white space of CoreFoundation's parser: tab to carriage return, space, and the
+// Unicode line and paragraph separators.
+func isSpace(r rune) bool {
+	return r >= '\t' && r <= '\r' || r == ' ' || isLineEnd(r)
 }
 
-var newlineSet = byteSet{
-	0x0000000000002400,
-	0x0000000000000000,
-	0x0000000000000000,
-	0x0000000000000000,
+func isLineEnd(r rune) bool {
+	return r == '\n' || r == '\r' || r == '\u2028' || r == '\u2029'
 }
 
 var base64Set = byteSet{
@@ -80,7 +77,14 @@ type textParser struct {
 	start int
 	pos   int
 	width int
-	depth int
+	depth int // containers being read
+
+	// Octal and \u escapes mean one thing in an OpenStep document and another in a GNUstep one, and only
+	// a GNUstep value, which can come after them, tells the two apart. So a document is read as OpenStep,
+	// and read once more if it turns out to be GNUstep and has such an escape.
+	gnustepEscapes bool
+	formatEscapes  bool  // an escape was read that GNUstep reads differently
+	escapeError    error // the first escape that only OpenStep rejects
 }
 
 func newTextParser(data []byte) *textParser {
@@ -104,9 +108,8 @@ func decodeUTF16(b []byte, order binary.ByteOrder) (string, error) {
 
 func decodeTextInput(b []byte) (string, error) {
 	if len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
-		return string(b[3:]), nil
-	}
-	if len(b) >= 2 {
+		b = b[3:]
+	} else if len(b) >= 2 {
 		switch {
 		// Big-endian: the byte order mark FE FF, or a first character below U+0100.
 		case b[0] == 0xFE && b[1] == 0xFF:
@@ -119,6 +122,9 @@ func decodeTextInput(b []byte) (string, error) {
 		case b[0] != 0 && b[1] == 0:
 			return decodeUTF16(b, binary.LittleEndian)
 		}
+	}
+	if !utf8.Valid(b) {
+		return "", errors.New("invalid UTF-8")
 	}
 	return string(b), nil
 }
@@ -141,8 +147,24 @@ func (p *textParser) parseDocument() (root cfValue, parseError error) {
 	if err != nil {
 		panic(err)
 	}
+	// White space or a comment alone is an empty dictionary, as it is for CoreFoundation; no input at all is not.
+	if input == "" {
+		panic(errors.New("empty document"))
+	}
 	p.input = input
 
+	value := p.parseRoot()
+	if p.format == FormatGNUstep && p.formatEscapes {
+		*p = textParser{data: p.data, format: FormatOpenStep, input: input, gnustepEscapes: true}
+		value = p.parseRoot()
+	}
+	if p.escapeError != nil {
+		panic(p.escapeError)
+	}
+	return value, nil
+}
+
+func (p *textParser) parseRoot() cfValue {
 	value := p.parseValue()
 
 	p.skipWhitespaceAndComments()
@@ -154,16 +176,21 @@ func (p *textParser) parseDocument() (root cfValue, parseError error) {
 		// A .strings file is a dictionary without braces; see -[NSDictionary propertyListFromStringsFileFormat:].
 		p.start = 0
 		p.pos = 0
+		p.enter()
+		defer p.leave()
 		value = p.parseDict(true)
 	}
+	return value
+}
 
-	return value, nil
+func (p *textParser) errorf(format string, args ...any) error {
+	line := strings.Count(p.input[:p.pos], "\n")
+	char := p.pos - strings.LastIndex(p.input[:p.pos], "\n") - 1
+	return fmt.Errorf("%s at line %d character %d", fmt.Sprintf(format, args...), line, char)
 }
 
 func (p *textParser) failf(format string, args ...any) {
-	line := strings.Count(p.input[:p.pos], "\n")
-	char := p.pos - strings.LastIndex(p.input[:p.pos], "\n") - 1
-	panic(fmt.Errorf("%s at line %d character %d", fmt.Sprintf(format, args...), line, char))
+	panic(p.errorf(format, args...))
 }
 
 func (p *textParser) next() rune {
@@ -217,30 +244,24 @@ func (p *textParser) scanUntilAny(chars string) {
 	p.pos = len(p.input)
 }
 
-func (p *textParser) scanWhileIn(set *byteSet) {
-	for set.contains(p.next()) {
-	}
-	p.backup()
-}
-
-func (p *textParser) scanUntilIn(set *byteSet) {
-	for r := p.next(); r != eof && !set.contains(r); r = p.next() {
-	}
-	p.backup()
-}
-
 func (p *textParser) skipWhitespaceAndComments() {
 	for {
-		p.scanWhileIn(&whitespaceSet)
+		for isSpace(p.next()) {
+		}
+		p.backup()
 		switch {
 		case strings.HasPrefix(p.input[p.pos:], "//"):
-			p.scanUntilIn(&newlineSet)
+			for r := p.next(); r != eof && !isLineEnd(r); r = p.next() {
+			}
+			p.backup()
 		case strings.HasPrefix(p.input[p.pos:], "/*"):
-			x := strings.Index(p.input[p.pos:], "*/")
+			// The search starts past the opening, whose * does not close the comment in "/*/".
+			body := p.pos + len("/*")
+			x := strings.Index(p.input[body:], "*/")
 			if x < 0 {
 				p.failf("unexpected eof in block comment")
 			}
-			p.pos += x + len("*/")
+			p.pos = body + x + len("*/")
 		default:
 			p.ignore()
 			return
@@ -273,9 +294,8 @@ func (p *textParser) parseOctalDigits(maxDigits int) uint64 {
 	return value
 }
 
-func (p *textParser) parseHexDigits(maxDigits int) uint64 {
-	var value uint64
-	for i := 0; i < maxDigits; i++ {
+func (p *textParser) parseHexDigits(maxDigits int) (value uint64, digits int) {
+	for ; digits < maxDigits; digits++ {
 		digit, ok := hexDigit(p.next())
 		if !ok {
 			p.backup()
@@ -283,7 +303,7 @@ func (p *textParser) parseHexDigits(maxDigits int) uint64 {
 		}
 		value = value<<4 | digit
 	}
-	return value
+	return value, digits
 }
 
 // parseEscape reads an escape sequence after its backslash.
@@ -308,19 +328,68 @@ func (p *textParser) parseEscape() string {
 		s = `\`
 	case '"':
 		s = `"`
-	case 'x': // This is our extension.
-		s = string(rune(p.parseHexDigits(2)))
-	case 'u', 'U': // 'u' is a GNUstep extension.
-		s = string(rune(p.parseHexDigits(4)))
+	case 'U':
+		s = string(p.parseUnicodeEscape())
+	case 'u':
+		// Only GNUstep has this escape. In CoreFoundation the u stands for itself, like the x of \x41.
+		if p.gnustepEscapes {
+			s = string(p.parseUnicodeEscape())
+		} else {
+			p.formatEscapes = true
+			p.backup()
+		}
 	case '0', '1', '2', '3', '4', '5', '6', '7':
 		p.backup()
-		s = string(rune(p.parseOctalDigits(3)))
+		s = string(p.parseOctalEscape())
 	default:
 		// Any other escaped character stands for itself.
 		p.backup()
 	}
 	p.ignore()
 	return s
+}
+
+// parseOctalEscape reads the one to three digits of an octal escape. GNUstep reads them as the number of
+// a character. CoreFoundation keeps the low byte and reads it as NeXTSTEP text, in which the last two
+// bytes stand for nothing.
+func (p *textParser) parseOctalEscape() rune {
+	value := p.parseOctalDigits(3)
+	if p.gnustepEscapes {
+		return rune(value)
+	}
+	if value < utf8.RuneSelf {
+		return rune(value)
+	}
+	p.formatEscapes = true
+	b := byte(value)
+	if b >= nextstepUnassigned && p.escapeError == nil {
+		p.escapeError = p.errorf("octal escape \\%o is not a NeXTSTEP character", b)
+	}
+	return nextstepRune(b)
+}
+
+// parseUnicodeEscape reads the one to four digits of a \U escape, which name a UTF-16 code unit, and the
+// low surrogate escape that must follow a high one.
+func (p *textParser) parseUnicodeEscape() rune {
+	unit, digits := p.parseHexDigits(4)
+	if digits == 0 {
+		p.failf("missing hex digits in \\U escape")
+	}
+	r := rune(unit)
+	if !utf16.IsSurrogate(r) {
+		return r
+	}
+	start := p.pos
+	if p.next() == '\\' {
+		if u := p.next(); u == 'U' || u == 'u' && p.gnustepEscapes {
+			low, _ := p.parseHexDigits(4)
+			if pair := utf16.DecodeRune(r, rune(low)); pair != unicode.ReplacementChar {
+				return pair
+			}
+		}
+	}
+	p.pos = start
+	return unicode.ReplacementChar
 }
 
 // parseQuotedString reads a string after its opening quote.
@@ -351,8 +420,11 @@ func (p *textParser) parseQuotedString() cfString {
 	}
 }
 
+// parseUnquotedString reads a string of the ASCII characters that need no quotes.
 func (p *textParser) parseUnquotedString() cfString {
-	p.scanUntilIn(&gnustepQuoted)
+	for r := p.next(); r != eof && r < utf8.RuneSelf && !gnustepQuoted.containsByte(byte(r)); r = p.next() {
+	}
+	p.backup()
 	s := p.emit()
 	if s == "" {
 		p.failf("invalid unquoted string (found an unquoted character that should be quoted?)")
@@ -406,10 +478,10 @@ loop:
 	}
 
 	dict := &cfDict{keys: keys, values: values}
-	return dict.maybeUID(p.format == FormatOpenStep)
+	return dict.maybeUID()
 }
 
-// parseArray reads an array after its '('.
+// parseArray reads an array after its '('. A comma stands between two elements and may follow the last one.
 func (p *textParser) parseArray() *cfArray {
 	var values []cfValue
 	for {
@@ -421,12 +493,23 @@ func (p *textParser) parseArray() *cfArray {
 		case ')':
 			return &cfArray{values}
 		case ',':
-			continue
+			p.failf("missing element before , in array")
 		default:
 			p.backup()
 		}
 
 		values = append(values, p.parseValue())
+
+		p.skipWhitespaceAndComments()
+		switch p.next() {
+		case eof:
+			p.failf("unexpected eof in array")
+		case ')':
+			return &cfArray{values}
+		case ',':
+		default:
+			p.failf("missing , in array")
+		}
 	}
 }
 
@@ -437,7 +520,7 @@ func (p *textParser) parseGNUstepValue() cfValue {
 		p.failf("invalid GNUstep extended value")
 	}
 	if typ != 'I' && typ != 'R' && typ != 'B' && typ != 'D' {
-		p.failf("unknown GNUstep extended value type `" + string(typ) + "'")
+		p.failf("unknown GNUstep extended value type `%c'", typ)
 	}
 
 	if p.peek() == '"' {
@@ -470,14 +553,14 @@ func (p *textParser) parseGNUstepValue() cfValue {
 	case 'R':
 		return &cfReal{value: must(strconv.ParseFloat(v, 64))}
 	case 'B':
-		if v == "" {
-			p.failf("truncated GNUstep extended value")
+		if v != "Y" && v != "N" {
+			p.failf("invalid GNUstep boolean %q", v)
 		}
-		return cfBool(v[0] == 'Y')
+		return cfBool(v == "Y")
 	default: // 'D'
 		t, err := time.Parse(textDateLayout, v)
 		if err != nil {
-			p.failf(err.Error())
+			p.failf("%v", err)
 		}
 		return cfDate(t.In(time.UTC))
 	}
@@ -490,16 +573,16 @@ func (p *textParser) parseGNUstepBase64() cfData {
 	v := p.emit()
 
 	if p.next() != ']' {
-		p.failf("invalid GNUStep base64 data (expected ']')")
+		p.failf("invalid GNUstep base64 data (expected ']')")
 	}
 	if p.next() != '>' {
-		p.failf("invalid GNUStep base64 data (expected '>')")
+		p.failf("invalid GNUstep base64 data (expected '>')")
 	}
 
 	// Dropping the other characters is what NSDataBase64DecodingIgnoreUnknownCharacters does.
 	data, err := base64.StdEncoding.DecodeString(strings.Map(base64Set.filter, v))
 	if err != nil {
-		p.failf("invalid GNUStep base64 data: " + err.Error())
+		p.failf("invalid GNUstep base64 data: %v", err)
 	}
 	return cfData(data)
 }
@@ -521,6 +604,9 @@ func (p *textParser) parseHexData() cfData {
 			return cfData(data)
 		case ' ', '\t', '\n', '\r', '\u2028', '\u2029':
 			// Apple and GNUstep allow white space only between pairs of digits.
+			if digits%2 == 1 {
+				p.failf("white space between the two hex digits of a byte in data")
+			}
 			continue
 		}
 
@@ -537,13 +623,18 @@ func (p *textParser) parseHexData() cfData {
 	}
 }
 
-func (p *textParser) parseValue() cfValue {
+func (p *textParser) enter() {
 	p.depth++
 	if p.depth > maxParseDepth {
 		panic(errMaxDepthExceeded)
 	}
-	defer func() { p.depth-- }()
+}
 
+func (p *textParser) leave() {
+	p.depth--
+}
+
+func (p *textParser) parseValue() cfValue {
 	p.skipWhitespaceAndComments()
 	switch p.next() {
 	case eof:
@@ -563,11 +654,44 @@ func (p *textParser) parseValue() cfValue {
 	case '"':
 		return p.parseQuotedString()
 	case '{':
+		p.enter()
+		defer p.leave()
 		return p.parseDict(false)
 	case '(':
+		p.enter()
+		defer p.leave()
 		return p.parseArray()
 	default:
 		p.backup()
 		return p.parseUnquotedString()
 	}
+}
+
+const nextstepUnassigned = 0xFE
+
+// nextstepRunes maps the upper half of the NeXTSTEP encoding to Unicode. 0xFE and 0xFF are not assigned.
+var nextstepRunes = [128]rune{
+	0x00A0, 0x00C0, 0x00C1, 0x00C2, 0x00C3, 0x00C4, 0x00C5, 0x00C7,
+	0x00C8, 0x00C9, 0x00CA, 0x00CB, 0x00CC, 0x00CD, 0x00CE, 0x00CF,
+	0x00D0, 0x00D1, 0x00D2, 0x00D3, 0x00D4, 0x00D5, 0x00D6, 0x00D9,
+	0x00DA, 0x00DB, 0x00DC, 0x00DD, 0x00DE, 0x00B5, 0x00D7, 0x00F7,
+	0x00A9, 0x00A1, 0x00A2, 0x00A3, 0x2044, 0x00A5, 0x0192, 0x00A7,
+	0x00A4, 0x2019, 0x201C, 0x00AB, 0x2039, 0x203A, 0xFB01, 0xFB02,
+	0x00AE, 0x2013, 0x2020, 0x2021, 0x00B7, 0x00A6, 0x00B6, 0x2022,
+	0x201A, 0x201E, 0x201D, 0x00BB, 0x2026, 0x2030, 0x00AC, 0x00BF,
+	0x00B9, 0x02CB, 0x00B4, 0x02C6, 0x02DC, 0x00AF, 0x02D8, 0x02D9,
+	0x00A8, 0x00B2, 0x02DA, 0x00B8, 0x00B3, 0x02DD, 0x02DB, 0x02C7,
+	0x2014, 0x00B1, 0x00BC, 0x00BD, 0x00BE, 0x00E0, 0x00E1, 0x00E2,
+	0x00E3, 0x00E4, 0x00E5, 0x00E7, 0x00E8, 0x00E9, 0x00EA, 0x00EB,
+	0x00EC, 0x00C6, 0x00ED, 0x00AA, 0x00EE, 0x00EF, 0x00F0, 0x00F1,
+	0x0141, 0x00D8, 0x0152, 0x00BA, 0x00F2, 0x00F3, 0x00F4, 0x00F5,
+	0x00F6, 0x00E6, 0x00F9, 0x00FA, 0x00FB, 0x0131, 0x00FC, 0x00FD,
+	0x0142, 0x00F8, 0x0153, 0x00DF, 0x00FE, 0x00FF, 0xFFFD, 0xFFFD,
+}
+
+func nextstepRune(b byte) rune {
+	if b < 0x80 {
+		return rune(b)
+	}
+	return nextstepRunes[b-0x80]
 }

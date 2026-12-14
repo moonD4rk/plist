@@ -1,6 +1,7 @@
 package plist
 
 import (
+	"bytes"
 	"errors"
 	"runtime"
 	"strings"
@@ -364,5 +365,173 @@ func TestDecodeMemoryIsProportionalToInput(t *testing.T) {
 				t.Errorf("allocated %d bytes per input byte, want at most %d", perByte, limit)
 			}
 		})
+	}
+}
+
+type textLength int
+
+func (l *textLength) UnmarshalText(text []byte) error {
+	*l = textLength(len(text))
+	return nil
+}
+
+func TestSharedStringIsCopiedOnceForUnmarshalText(t *testing.T) {
+	const size, references = 4096, 4000
+	text := append(bplistCount(markerASCII, size), bytes.Repeat([]byte{'x'}, size)...)
+	document := assembleBplist([][]byte{bplistArray(repeatRef(1, references)...), text}, sequentialIDs(2))
+
+	var lengths []textLength
+	var err error
+	allocated := allocatedBytes(func() { err = Unmarshal(document, &lengths) })
+	if err != nil || len(lengths) != references {
+		t.Fatalf("decoded %d values with error %v", len(lengths), err)
+	}
+	for i, length := range lengths {
+		if length != size {
+			t.Fatalf("value %d: UnmarshalText got %d bytes, want %d", i, length, size)
+		}
+	}
+	if limit := uint64(64 * len(document)); allocated > limit {
+		t.Errorf("allocated %d bytes for a document of %d, want at most %d", allocated, len(document), limit)
+	}
+
+	var texts []string
+	if err := Unmarshal(document, &texts); err != nil || len(texts) != references || len(texts[references-1]) != size {
+		t.Errorf("into strings: decoded %d values with error %v", len(texts), err)
+	}
+	var keyed map[string]textLength
+	dict := assembleBplist([][]byte{{markerDict | 1, 0, 1, 0, 1}, text}, sequentialIDs(2))
+	if err := Unmarshal(dict, &keyed); err != nil || len(keyed) != 1 {
+		t.Errorf("a string as its own key and value: decoded %d entries with error %v", len(keyed), err)
+	}
+}
+
+func nestedXML(opening, closing string, depth int) []byte {
+	return []byte("<plist>" + strings.Repeat(opening, depth) + "<true/>" + strings.Repeat(closing, depth) + "</plist>")
+}
+
+func TestDepthLimitCountsContainersInEveryFormat(t *testing.T) {
+	documents := map[string]func(depth int) []byte{
+		"XML arrays":       func(depth int) []byte { return nestedXML("<array>", "</array>", depth) },
+		"XML dictionaries": func(depth int) []byte { return nestedXML("<dict><key>k</key>", "</dict>", depth) },
+		"XML without a plist element": func(depth int) []byte {
+			return []byte(strings.Repeat("<array>", depth) + "<true/>" + strings.Repeat("</array>", depth))
+		},
+		"XML with empty innermost array": func(depth int) []byte {
+			return []byte("<plist>" + strings.Repeat("<array>", depth-1) + "<array/>" + strings.Repeat("</array>", depth-1) + "</plist>")
+		},
+		"XML plist elements inside the root": func(depth int) []byte {
+			return []byte("<plist>" + strings.Repeat("<plist>", depth) + "<true/>" + strings.Repeat("</plist>", depth) + "</plist>")
+		},
+		"OpenStep arrays": func(depth int) []byte { return []byte(strings.Repeat("(", depth) + "x" + strings.Repeat(")", depth)) },
+		"OpenStep dictionaries": func(depth int) []byte {
+			return []byte(strings.Repeat("{k=", depth) + "x" + strings.Repeat(";}", depth))
+		},
+		"OpenStep empty innermost array": func(depth int) []byte {
+			return []byte(strings.Repeat("(", depth) + strings.Repeat(")", depth))
+		},
+		"GNUstep arrays": func(depth int) []byte {
+			return []byte(strings.Repeat("(", depth) + "<*BY>" + strings.Repeat(")", depth))
+		},
+		"strings file": func(depth int) []byte {
+			return []byte("k = " + strings.Repeat("(", depth-1) + "x" + strings.Repeat(")", depth-1) + "; j = x;")
+		},
+		"binary arrays": buildDeepBplist,
+	}
+	for name, document := range documents {
+		var got any
+		if err := Unmarshal(document(maxParseDepth), &got); err != nil {
+			t.Errorf("%s nested %d deep: %v", name, maxParseDepth, err)
+		}
+		if err := Unmarshal(document(maxParseDepth+1), &got); !errors.Is(err, ErrLimitExceeded) {
+			t.Errorf("%s nested %d deep: error %v, want one that wraps ErrLimitExceeded", name, maxParseDepth+1, err)
+		}
+	}
+}
+
+func nestedSlices(depth int, leaf any) any {
+	value := leaf
+	for i := 0; i < depth; i++ {
+		value = []any{value}
+	}
+	return value
+}
+
+type linkedNode struct {
+	Name string
+	Next *linkedNode `plist:",omitempty"`
+}
+
+func TestMarshalDepthLimit(t *testing.T) {
+	for _, format := range allFormats {
+		for _, leaf := range []any{"x", []any{}, map[string]any{}} {
+			depth := maxParseDepth
+			if leaf != "x" {
+				depth--
+			}
+			data, err := Marshal(nestedSlices(depth, leaf), format)
+			if err != nil {
+				t.Errorf("%s: %d containers around %#v: %v", format, depth, leaf, err)
+				continue
+			}
+			if err := Unmarshal(data, new(any)); err != nil {
+				t.Errorf("%s: reading back %d containers around %#v: %v", format, depth, leaf, err)
+			}
+			if _, err := Marshal(nestedSlices(depth+1, leaf), format); !errors.Is(err, errTooDeep) || errors.Is(err, ErrLimitExceeded) {
+				t.Errorf("%s: %d containers around %#v: error %v, want %v", format, depth+1, leaf, err, errTooDeep)
+			}
+		}
+
+		// Outside the binary format a UID is a dictionary, which is one more level.
+		_, err := Marshal(nestedSlices(maxParseDepth, UID(1)), format)
+		if format == FormatBinary && err != nil || format != FormatBinary && !errors.Is(err, errTooDeep) {
+			t.Errorf("%s: a UID in %d containers: error %v", format, maxParseDepth, err)
+		}
+		data, err := Marshal(nestedSlices(maxParseDepth-1, UID(1)), format)
+		if err != nil {
+			t.Errorf("%s: a UID in %d containers: %v", format, maxParseDepth-1, err)
+		} else if err := Unmarshal(data, new(any)); err != nil {
+			t.Errorf("%s: reading back a UID in %d containers: %v", format, maxParseDepth-1, err)
+		}
+	}
+}
+
+func TestMarshalValueThatContainsItself(t *testing.T) {
+	node := &linkedNode{Name: "a"}
+	node.Next = &linkedNode{Name: "b", Next: node}
+	inMap := map[string]any{}
+	inMap["self"] = inMap
+	inSlice := make([]any, 1)
+	inSlice[0] = inSlice
+	type holder struct{ Self any }
+	inStruct := &holder{}
+	inStruct.Self = inStruct
+
+	values := map[string]any{"linked structs": node, "map": inMap, "slice": inSlice, "struct in its own field": inStruct}
+	for name, value := range values {
+		for _, format := range allFormats {
+			if data, err := Marshal(value, format); !errors.Is(err, errTooDeep) {
+				t.Errorf("%s in %s: Marshal = %d bytes with error %v, want %v", name, format, len(data), err, errTooDeep)
+			}
+		}
+	}
+
+	// An Encoder is usable again after it has hit the limit.
+	var buf bytes.Buffer
+	enc := NewEncoder(&buf, FormatXML)
+	if err := enc.Encode(inSlice); !errors.Is(err, errTooDeep) {
+		t.Fatalf("Encode of a slice that contains itself: %v", err)
+	}
+	if err := enc.Encode(nestedSlices(maxParseDepth, "x")); err != nil {
+		t.Errorf("Encode after a failed one: %v", err)
+	}
+
+	chain := &linkedNode{Name: "0"}
+	for i, last := 1, chain; i < maxParseDepth; i++ {
+		last.Next = &linkedNode{Name: "n"}
+		last = last.Next
+	}
+	if _, err := Marshal(chain, FormatBinary); err != nil {
+		t.Errorf("a list of %d linked structs: %v", maxParseDepth, err)
 	}
 }

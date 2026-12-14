@@ -77,3 +77,53 @@ func TestEveryTypeMismatchIsAnUnmarshalTypeError(t *testing.T) {
 		t.Errorf("dictionary into map[int]string: got %#v with error %v, want an error and a nil map", m, err)
 	}
 }
+
+var errCallerPanic = errors.New("a panic in the caller's code")
+
+type panickingMarshaler struct{}
+
+func (panickingMarshaler) MarshalPlist() (any, error) { panic(errCallerPanic) }
+
+type panickingTextMarshaler struct{}
+
+func (panickingTextMarshaler) MarshalText() ([]byte, error) { panic(errCallerPanic) }
+
+type panickingUnmarshaler struct{}
+
+func (*panickingUnmarshaler) UnmarshalPlist(func(any) error) error { panic(errCallerPanic) }
+
+type panickingTextUnmarshaler struct{}
+
+func (*panickingTextUnmarshaler) UnmarshalText([]byte) error { panic(errCallerPanic) }
+
+type unmarshalerOfPanickingText struct{}
+
+func (*unmarshalerOfPanickingText) UnmarshalPlist(unmarshal func(any) error) error {
+	return unmarshal(new(panickingTextUnmarshaler))
+}
+
+type panickingWriter struct{}
+
+func (panickingWriter) Write([]byte) (int, error) { panic(errCallerPanic) }
+
+func TestPanicsInCallerCodeAreNotRecovered(t *testing.T) {
+	document := []byte(`<plist version="1.0"><string>x</string></plist>`)
+	tests := map[string]func(){
+		"MarshalPlist":       func() { _, _ = Marshal(panickingMarshaler{}, FormatXML) },
+		"MarshalText":        func() { _, _ = Marshal(panickingTextMarshaler{}, FormatBinary) },
+		"UnmarshalPlist":     func() { _ = Unmarshal(document, new(panickingUnmarshaler)) },
+		"UnmarshalText":      func() { _ = Unmarshal(document, new(panickingTextUnmarshaler)) },
+		"unmarshal callback": func() { _ = Unmarshal(document, new(unmarshalerOfPanickingText)) },
+		"Writer":             func() { _ = NewEncoder(panickingWriter{}, FormatGNUstep).Encode("x") },
+	}
+	for name, run := range tests {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if err, _ := recover().(error); !errors.Is(err, errCallerPanic) {
+					t.Errorf("recovered %v, want the caller's panic", err)
+				}
+			}()
+			run()
+		})
+	}
+}

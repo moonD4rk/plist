@@ -27,6 +27,7 @@
 
 # === Documentation ===
 !README.md
+!MIGRATION.md
 
 # === Test data ===
 !testdata/**

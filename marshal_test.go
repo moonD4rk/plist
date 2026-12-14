@@ -532,3 +532,285 @@ func TestMarshalNamedByteElements(t *testing.T) {
 		}
 	}
 }
+
+type pointerMarshaler struct{ name string }
+
+func (p *pointerMarshaler) MarshalPlist() (any, error) { return "plist " + p.name, nil }
+
+type structWithText struct{ Name string }
+
+func (s structWithText) MarshalText() ([]byte, error) { return []byte("text " + s.Name), nil }
+
+type chainedMarshaler int
+
+func (c chainedMarshaler) MarshalPlist() (any, error) {
+	if c == 0 {
+		return "end", nil
+	}
+	return c - 1, nil
+}
+
+func TestMarshalMethodsBehindPointersAndInterfaces(t *testing.T) {
+	marshaler := &pointerMarshaler{name: "p"}
+	marshalerPtr := &marshaler
+	text := structWithText{Name: "s"}
+	textPtr := &text
+	var inAny any = &text
+	when := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	whenPtr := &when
+
+	values := map[string]struct {
+		value any
+		want  any
+	}{
+		"**T with MarshalPlist":     {marshalerPtr, "plist p"},
+		"***T with MarshalPlist":    {&marshalerPtr, "plist p"},
+		"*any with MarshalPlist":    {func() *any { var a any = marshaler; return &a }(), "plist p"},
+		"**T with MarshalText":      {&textPtr, "text s"},
+		"*any with MarshalText":     {&inAny, "text s"},
+		"**time.Time":               {&whenPtr, when},
+		"*any with a time":          {func() *any { var a any = when; return &a }(), when},
+		"**UID":                     {func() **UID { u := UID(7); p := &u; return &p }(), UID(7)},
+		"MarshalPlist of a result":  {chainedMarshaler(5), "end"},
+		"MarshalPlist in a pointer": {func() *chainedMarshaler { c := chainedMarshaler(2); return &c }(), "end"},
+	}
+	for name, tc := range values {
+		for _, format := range []Format{FormatXML, FormatBinary, FormatGNUstep} {
+			var got any
+			marshalThenUnmarshal(t, struct{ V any }{tc.value}, format, &got)
+			if value := got.(map[string]any)["V"]; !reflect.DeepEqual(value, tc.want) {
+				t.Errorf("%s in %s: decoded %#v, want %#v", name, format, value, tc.want)
+			}
+		}
+	}
+
+	var nilInner *pointerMarshaler
+	var got map[string]string
+	marshalThenUnmarshal(t, struct {
+		P **pointerMarshaler
+		N string
+	}{&nilInner, "n"}, FormatXML, &got)
+	if want := map[string]string{"N": "n"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("a pointer to a nil pointer: decoded %#v, want %#v", got, want)
+	}
+}
+
+type namedStringer struct{ Name string }
+
+func (namedStringer) String() string { return "stringer" }
+
+type stringerWithText struct{ namedStringer }
+
+func (stringerWithText) MarshalText() ([]byte, error) { return []byte("text"), nil }
+
+type stringerWithPlist struct{ namedStringer }
+
+func (stringerWithPlist) MarshalPlist() (any, error) { return []int{1}, nil }
+
+func TestMarshalValueInInterfaceWithMethods(t *testing.T) {
+	when := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	values := map[string]struct {
+		value fmt.Stringer
+		want  any
+	}{
+		"time.Time":        {when, when},
+		"*time.Time":       {&when, when},
+		"MarshalText":      {stringerWithText{}, "text"},
+		"*T, MarshalText":  {&stringerWithText{}, "text"},
+		"MarshalPlist":     {stringerWithPlist{}, []any{int64(1)}},
+		"*T, MarshalPlist": {&stringerWithPlist{}, []any{int64(1)}},
+	}
+	for name, tc := range values {
+		for _, format := range []Format{FormatXML, FormatBinary, FormatGNUstep} {
+			var got map[string]any
+			marshalThenUnmarshal(t, struct{ S fmt.Stringer }{tc.value}, format, &got)
+			if !reflect.DeepEqual(got["S"], tc.want) {
+				t.Errorf("%s in %s: decoded %#v, want %#v", name, format, got["S"], tc.want)
+			}
+		}
+	}
+
+	for name, value := range map[string]fmt.Stringer{"struct": namedStringer{}, "pointer": &namedStringer{}, "number": FormatXML} {
+		_, err := Marshal(struct{ S fmt.Stringer }{value}, FormatXML)
+		var typeErr *unsupportedTypeError
+		if !errors.As(err, &typeErr) || typeErr.typ.String() != "fmt.Stringer" {
+			t.Errorf("%s: error %v, want an unsupported type error for fmt.Stringer", name, err)
+		}
+	}
+}
+
+type selfMarshaler struct{}
+
+func (s selfMarshaler) MarshalPlist() (any, error) { return s, nil }
+
+func TestMarshalIndirectionCycles(t *testing.T) {
+	var self any
+	self = &self
+	type loop *loop
+	var pointer loop
+	pointer = &pointer
+
+	for name, value := range map[string]any{"*any that holds itself": self, "pointer to itself": pointer, "MarshalPlist returning its receiver": selfMarshaler{}} {
+		for _, format := range allFormats {
+			if data, err := Marshal(value, format); !errors.Is(err, errValueCycle) {
+				t.Errorf("%s in %s: Marshal = %q with error %v, want %v", name, format, data, err, errValueCycle)
+			}
+		}
+	}
+}
+
+type flagByte uint8
+
+func (f flagByte) MarshalText() ([]byte, error) { return fmt.Appendf(nil, "flag-%d", uint8(f)), nil }
+
+func (f *flagByte) UnmarshalText(text []byte) error {
+	_, err := fmt.Sscanf(string(text), "flag-%d", (*uint8)(f))
+	return err
+}
+
+type pointerFlagByte uint8
+
+func (f *pointerFlagByte) MarshalPlist() (any, error) { return int(*f) + 100, nil }
+
+func TestMarshalByteElementsWithMethods(t *testing.T) {
+	for _, format := range allFormats {
+		var texts []string
+		marshalThenUnmarshal(t, []flagByte{1, 2}, format, &texts)
+		if want := []string{"flag-1", "flag-2"}; !reflect.DeepEqual(texts, want) {
+			t.Errorf("%s: a slice of bytes with MarshalText decoded as %q, want %q", format, texts, want)
+		}
+
+		var flags []flagByte
+		marshalThenUnmarshal(t, [2]flagByte{3, 4}, format, &flags)
+		if want := []flagByte{3, 4}; !reflect.DeepEqual(flags, want) {
+			t.Errorf("%s: an array of bytes with MarshalText came back as %v, want %v", format, flags, want)
+		}
+
+		var numbers []int
+		marshalThenUnmarshal(t, []pointerFlagByte{1, 2}, format, &numbers)
+		if want := []int{101, 102}; !reflect.DeepEqual(numbers, want) {
+			t.Errorf("%s: a slice of bytes with a pointer MarshalPlist decoded as %v, want %v", format, numbers, want)
+		}
+
+		// The elements of an array that cannot be addressed are plain numbers, as in encoding/json.
+		marshalThenUnmarshal(t, [2]pointerFlagByte{1, 2}, format, &numbers)
+		if want := []int{1, 2}; !reflect.DeepEqual(numbers, want) {
+			t.Errorf("%s: an array of bytes with a pointer MarshalPlist decoded as %v, want %v", format, numbers, want)
+		}
+	}
+}
+
+type TaggedInner struct{ A string }
+
+type taggedUnexported struct{ A string }
+
+func TestEmbeddedStructWithKey(t *testing.T) {
+	type byValue struct {
+		TaggedInner `plist:"inner"`
+		B           string
+	}
+	type byPointer struct {
+		*TaggedInner `plist:"inner,omitempty"`
+		B            string
+	}
+	type unexported struct {
+		taggedUnexported `plist:"inner"`
+		B                string
+	}
+	type onlyOptions struct {
+		TaggedInner `plist:",omitempty"`
+		B           string
+	}
+	nested := map[string]any{"inner": map[string]any{"A": "a"}, "B": "b"}
+
+	tests := []struct {
+		value any
+		want  map[string]any
+	}{
+		{byValue{TaggedInner{"a"}, "b"}, nested},
+		{byPointer{&TaggedInner{"a"}, "b"}, nested},
+		{byPointer{nil, "b"}, map[string]any{"B": "b"}},
+		{unexported{taggedUnexported{"a"}, "b"}, nested},
+		{onlyOptions{TaggedInner{"a"}, "b"}, map[string]any{"A": "a", "B": "b"}},
+	}
+	for _, tc := range tests {
+		for _, format := range []Format{FormatXML, FormatBinary, FormatGNUstep} {
+			var got map[string]any
+			marshalThenUnmarshal(t, tc.value, format, &got)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("%T in %s: encoded as %#v, want %#v", tc.value, format, got, tc.want)
+			}
+
+			back := reflect.New(reflect.TypeOf(tc.value))
+			marshalThenUnmarshal(t, tc.value, format, back.Interface())
+			if !reflect.DeepEqual(back.Elem().Interface(), tc.value) {
+				t.Errorf("%T in %s: came back as %+v, want %+v", tc.value, format, back.Elem().Interface(), tc.value)
+			}
+		}
+	}
+}
+
+type rawText string
+
+func (r rawText) MarshalText() ([]byte, error) { return []byte(r), nil }
+
+func TestMarshalInvalidUTF8(t *testing.T) {
+	const invalid = "a\xffb"
+	values := map[string]any{
+		"string":              invalid,
+		"truncated rune":      "a\xe4\xb8",
+		"encoded surrogate":   "\xed\xa0\x80",
+		"string in a slice":   []string{"ok", invalid},
+		"map value":           map[string]string{"k": invalid},
+		"map key":             map[string]int{invalid: 1},
+		"struct field":        struct{ S string }{invalid},
+		"MarshalText result":  rawText(invalid),
+		"MarshalPlist result": valueMarshaler{invalid},
+	}
+	for name, value := range values {
+		for _, format := range allFormats {
+			if data, err := Marshal(value, format); !errors.Is(err, errInvalidUTF8) {
+				t.Errorf("%s in %s: Marshal = %q with error %v, want %v", name, format, data, err, errInvalidUTF8)
+			}
+		}
+	}
+}
+
+func TestMarshalCharactersXMLCannotHold(t *testing.T) {
+	for _, text := range []string{"\x00", "a\x01b", "\x08", "\x0b", "\x0c", "\x1f", "\ufffe", "x\uffff"} {
+		for name, value := range map[string]any{"value": text, "key": map[string]int{text: 1}, "MarshalText": rawText(text)} {
+			if data, err := Marshal(value, FormatXML); err == nil || !strings.Contains(err.Error(), "in an XML property list") {
+				t.Errorf("%q as a %s: Marshal = %q with error %v, want an error", text, name, data, err)
+			}
+		}
+		for _, format := range []Format{FormatBinary, FormatOpenStep, FormatGNUstep} {
+			var got []string
+			marshalThenUnmarshal(t, []string{text}, format, &got)
+			if len(got) != 1 || got[0] != text {
+				t.Errorf("%q in %s: came back as %q", text, format, got)
+			}
+			var root string
+			marshalThenUnmarshal(t, text, format, &root)
+			if root != text {
+				t.Errorf("%q as the root in %s: came back as %q", text, format, root)
+			}
+		}
+	}
+
+	for _, text := range []string{"\t\n\r", "\r\n", "\x7f", "\u0085", "\ufffd", "\ud7ff\ue000", "\U0001F600", "\U0010FFFF"} {
+		var got string
+		marshalThenUnmarshal(t, text, FormatXML, &got)
+		if got != text {
+			t.Errorf("%q in XML: came back as %q", text, got)
+		}
+	}
+}
+
+func TestTextWritesNULAsAnEscape(t *testing.T) {
+	for _, format := range []Format{FormatOpenStep, FormatGNUstep} {
+		data, err := Marshal([]string{"\x00", "a\x007", "\x00\x00"}, format)
+		if want := `("\000","a\0007","\000\000",)`; err != nil || string(data) != want {
+			t.Errorf("%s: Marshal = %s with error %v, want %s", format, data, err, want)
+		}
+	}
+}

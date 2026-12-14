@@ -16,6 +16,9 @@ func (u *unsupportedTypeError) Error() string {
 var (
 	errNilArrayElement = errors.New("plist: cannot encode a nil array element")
 	errNilMapValue     = errors.New("plist: cannot encode a nil map value")
+	errValueCycle      = errors.New("plist: cannot encode a value that leads back to itself")
+	errInvalidUTF8     = errors.New("plist: cannot encode a string that is not valid UTF-8")
+	errTooDeep         = errors.New("plist: cannot encode a value that nests too deeply or contains itself")
 )
 
 // A SyntaxError reports a document that is not a well-formed property list.
@@ -23,7 +26,8 @@ type SyntaxError struct {
 	// Format is the format the document was read as. A text document is read as FormatOpenStep
 	// until a GNUstep extension turns up in it.
 	Format Format
-	// Err describes what is wrong with the document.
+	// Err describes what is wrong with the document. Its type and its text are not part of the API:
+	// they can come from another package, and may change.
 	Err error
 }
 
@@ -87,6 +91,18 @@ type notXMLError struct{}
 
 func (notXMLError) Error() string {
 	return "plist: not an XML property list"
+}
+
+// plistError marks a panic raised by this package, so that recovering it leaves every other panic alone.
+type plistError struct{ err error }
+
+// recovered returns the error a panic of this package carries and panics again with any other value.
+func recovered(r any) error {
+	e, ok := r.(plistError)
+	if !ok {
+		panic(r)
+	}
+	return e.err
 }
 
 func must[T any](value T, err error) T {

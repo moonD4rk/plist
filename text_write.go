@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 )
 
 // openstepQuoted holds every byte but the letters, the digits, '$' and '/', which OpenStep text leaves unquoted.
@@ -48,8 +49,12 @@ func newTextWriter(w io.Writer, format Format, indent string) *textWriter {
 }
 
 func (w *textWriter) write(b []byte) {
-	if _, err := w.out.Write(b); err != nil {
-		panic(err)
+	n, err := w.out.Write(b)
+	if err == nil && n < len(b) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		panic(plistError{err})
 	}
 }
 
@@ -71,20 +76,14 @@ func (w *textWriter) quote(s string) string {
 	needsQuotes := strings.HasPrefix(s, "//") || strings.HasPrefix(s, "/*")
 	for _, r := range s {
 		switch {
-		case r > 0xFF:
+		case r > 0xFFFF:
 			needsQuotes = true
-			// Runes above U+FFFF get more than four digits, which the text parser does not read back.
-			b.WriteString(`\U`)
-			digits := strconv.FormatInt(int64(r), 16)
-			for i := len(digits); i < 4; i++ {
-				b.WriteByte('0')
-			}
-			b.WriteString(digits)
+			high, low := utf16.EncodeRune(r)
+			writeUnicodeEscape(&b, high)
+			writeUnicodeEscape(&b, low)
 		case r > 0x7F:
 			needsQuotes = true
-			// Always three octal digits for U+0080 to U+00FF.
-			b.WriteByte('\\')
-			b.WriteString(strconv.FormatInt(int64(r), 8))
+			writeUnicodeEscape(&b, r)
 		default:
 			c := byte(r)
 			if w.quoted.containsByte(c) {
@@ -92,6 +91,9 @@ func (w *textWriter) quote(s string) string {
 			}
 
 			switch c {
+			case 0:
+				// Raw, it would make a document that starts with a quote look like UTF-16.
+				b.WriteString(`\000`)
 			case '\a':
 				b.WriteString(`\a`)
 			case '\b':
@@ -113,6 +115,16 @@ func (w *textWriter) quote(s string) string {
 		return `"` + b.String() + `"`
 	}
 	return b.String()
+}
+
+// A \U escape has four hex digits and names a UTF-16 code unit.
+func writeUnicodeEscape(b *strings.Builder, unit rune) {
+	b.WriteString(`\U`)
+	digits := strconv.FormatInt(int64(unit), 16)
+	for i := len(digits); i < 4; i++ {
+		b.WriteByte('0')
+	}
+	b.WriteString(digits)
 }
 
 func (w *textWriter) writeIndent() {
