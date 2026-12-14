@@ -62,6 +62,7 @@ func TestEveryTypeMismatchIsAnUnmarshalTypeError(t *testing.T) {
 		{`<plist><array><string>a</string><string>b</string></array></plist>`, new([1]string), "array"},
 		{`<plist><data>AQI=</data></plist>`, new([1]byte), "data"},
 		{`<plist><dict><key>a</key><string>b</string></dict></plist>`, new(map[int]string), "dictionary"},
+		{`<plist><dict><key>a</key><string>b</string></dict></plist>`, new(time.Time), "dictionary"},
 	}
 	for _, tc := range tests {
 		err := Unmarshal([]byte(tc.document), tc.target)

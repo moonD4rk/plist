@@ -437,6 +437,9 @@ func (d *Decoder) unmarshalDict(dict *cfDict, dst reflect.Value) {
 	typ := dst.Type()
 	switch dst.Kind() {
 	case reflect.Struct:
+		if typ == timeType {
+			panic(&UnmarshalTypeError{Value: dict.typeName(), Type: typ})
+		}
 		entries := make(map[string]cfValue, len(dict.keys))
 		for i, key := range dict.keys {
 			entries[key] = dict.values[i]
