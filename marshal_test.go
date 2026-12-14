@@ -293,6 +293,57 @@ func TestMarshalNilEmbeddedPointer(t *testing.T) {
 	}
 }
 
+type promoted struct {
+	Name   string
+	hidden string
+}
+
+func TestUnexportedEmbeddedStruct(t *testing.T) {
+	type byValue struct {
+		promoted
+		Other string
+	}
+	type byPointer struct {
+		*promoted
+		Other string
+	}
+	want := map[string]string{"Name": "n", "Other": "o"}
+
+	for _, format := range allFormats {
+		t.Run(format.String(), func(t *testing.T) {
+			var fromValue, fromPointer map[string]string
+			marshalThenUnmarshal(t, byValue{promoted{Name: "n", hidden: "h"}, "o"}, format, &fromValue)
+			marshalThenUnmarshal(t, byPointer{&promoted{Name: "n", hidden: "h"}, "o"}, format, &fromPointer)
+			if !reflect.DeepEqual(fromValue, want) || !reflect.DeepEqual(fromPointer, want) {
+				t.Errorf("encoded as %v and %v, want %v from both", fromValue, fromPointer, want)
+			}
+
+			var back byValue
+			marshalThenUnmarshal(t, want, format, &back)
+			intoPointer := byPointer{promoted: &promoted{}}
+			marshalThenUnmarshal(t, want, format, &intoPointer)
+			if back != (byValue{promoted{Name: "n"}, "o"}) || *intoPointer.promoted != (promoted{Name: "n"}) || intoPointer.Other != "o" {
+				t.Errorf("decoded %+v and %+v, want Name and Other set in both", back, intoPointer)
+			}
+		})
+	}
+
+	var withoutName map[string]string
+	marshalThenUnmarshal(t, byPointer{Other: "o"}, FormatXML, &withoutName)
+	if !reflect.DeepEqual(withoutName, map[string]string{"Other": "o"}) {
+		t.Errorf("nil embedded pointer encoded as %v, want only Other", withoutName)
+	}
+
+	var nilPointer byPointer
+	err := Unmarshal([]byte(`{Name = n; Other = o;}`), &nilPointer)
+	if want := "plist: cannot set embedded pointer to unexported struct type plist.promoted"; err == nil || err.Error() != want {
+		t.Errorf("decoding Name through a nil embedded pointer: error %v, want %s", err, want)
+	}
+	if err := Unmarshal([]byte(`{Other = o;}`), &nilPointer); err != nil || nilPointer.Other != "o" {
+		t.Errorf("decoding only Other: got %+v with error %v", nilPointer, err)
+	}
+}
+
 type namedByte uint8
 
 func TestMarshalNamedByteElements(t *testing.T) {

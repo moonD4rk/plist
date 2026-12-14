@@ -1,6 +1,7 @@
 package plist
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"sync"
@@ -57,8 +58,8 @@ func fieldsOf(typ reflect.Type, embedding []reflect.Type) structFields {
 	var fields structFields
 	for i := 0; i < typ.NumField(); i++ {
 		sf := typ.Field(i)
-		if sf.PkgPath != "" || sf.Tag.Get("plist") == "-" {
-			continue // unexported, or excluded with plist:"-"
+		if sf.Tag.Get("plist") == "-" {
+			continue
 		}
 
 		f := newField(sf)
@@ -68,7 +69,9 @@ func fieldsOf(typ reflect.Type, embedding []reflect.Type) structFields {
 			}
 			continue
 		}
-		fields = fields.add(f)
+		if sf.IsExported() {
+			fields = fields.add(f)
+		}
 	}
 	return fields
 }
@@ -133,13 +136,12 @@ func (fields structFields) add(added field) structFields {
 }
 
 // fieldForDecode is v.FieldByIndex(f.index), except that it allocates nil embedded pointers on the way.
-// It returns the zero Value if it cannot set one.
 func (f field) fieldForDecode(v reflect.Value) reflect.Value {
 	for i, x := range f.index {
 		if i > 0 && v.Kind() == reflect.Ptr && v.Type().Elem().Kind() == reflect.Struct {
 			if v.IsNil() {
 				if !v.CanSet() {
-					return reflect.Value{}
+					panic(fmt.Errorf("plist: cannot set embedded pointer to unexported struct type %v", v.Type().Elem()))
 				}
 				v.Set(reflect.New(v.Type().Elem()))
 			}

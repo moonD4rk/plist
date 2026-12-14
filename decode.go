@@ -106,7 +106,8 @@ func startsWithTag(data []byte) bool {
 //
 //   - A dictionary is stored in a struct or in a map whose key type is a string type. Keys are matched
 //     to struct fields by the names Marshal would write, case-sensitively, and a key without a field
-//     is ignored. Entries are added to a map that already has some.
+//     is ignored. A nil embedded pointer is allocated for a key that needs it, which is an error if
+//     its struct type is unexported. Entries are added to a map that already has some.
 //   - An array is stored in a slice or an array. Either is replaced by one that holds just its elements:
 //     an empty array gives an empty slice that is not nil, and the elements of a Go array past them are
 //     zero. A Go array that is too short for them is an error.
