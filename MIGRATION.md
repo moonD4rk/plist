@@ -103,11 +103,11 @@ These documents are now a `*SyntaxError`:
 - a `<plist>` element with more than one value;
 - a `<key>` followed by another `<key>`, which v1 dropped without an error.
 
-Content after the root element is still ignored, as `plutil` ignores it.
+Content after the root element is still ignored, as `plutil` ignores it. Inside the `<plist>` element, what follows the value is now read up to `</plist>`, so it has to be XML that `encoding/xml` accepts, as everything before it always had to be. For example, a comment that contains `--` there is now an error, though `plutil` accepts it.
 
 ### OpenStep and GNUstep strings
 
-- An octal escape from `\200` to `\377` stands for a byte in the NeXTSTEP encoding, as CoreFoundation reads it. v1 read it as Latin-1. So `\351` is now `Ø`, not `é`. A file that v1 wrote with such escapes, for any of the characters U+0080 to U+00FF, reads back differently in v2, the way `plutil` has always read it. `\376` and `\377`, which NeXTSTEP leaves unassigned, read as U+FFFD.
+- An octal escape from `\200` to `\377` stands for a byte in the NeXTSTEP encoding, as CoreFoundation and `plutil` read it, so `\351` is now `Ø`. v1 read it as Latin-1, giving `é`, as GNUstep's own parser still does; v2 uses the NeXTSTEP encoding in GNUstep documents too. A file that v1 wrote in either format with such escapes, for any of the characters U+0080 to U+00FF, reads back differently in v2. To convert one, decode it with v1 and encode the result with v2, which writes `\U` escapes that CoreFoundation and GNUstep read the same way. `\376` and `\377`, which NeXTSTEP leaves unassigned, read as U+FFFD.
 - A pair of `\U` escapes that form a UTF-16 surrogate pair reads as one character. v1 gave two U+FFFD.
 - An OpenStep document turns on the conversion of strings to numbers, booleans and dates for that document only. In v1 it stayed on for later documents decoded by the same `Decoder`.
 
@@ -121,6 +121,7 @@ A panic in an `UnmarshalPlist` or `UnmarshalText` method, or in the `io.Reader` 
 
 - The `MarshalPlist` or `MarshalText` method of a nil pointer is not called; the pointer is left out like any other nil value, as in `encoding/json`. v1 called pointer-receiver methods on a nil pointer.
 - A nil element of an array is left out in every format. v1's OpenStep and GNUstep output had an empty element in its place, `(a,,b,)`, which `plutil` rejects.
+- A nil pointer held in an interface type that has methods, such as a field of type `error` or `fmt.Stringer`, is left out too. v1 returned an error for it. Any other value in such an interface is still an error.
 
 ### OpenStep and GNUstep strings
 
