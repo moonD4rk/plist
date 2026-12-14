@@ -80,7 +80,9 @@ func (e *Encoder) Encode(v any) (err error) {
 // \U escapes of UTF-16 code units, two for a rune above U+FFFF.
 // The XML format replaces characters that XML cannot represent with U+FFFD.
 //
-// time.Time values are encoded as dates and UID values as UIDs.
+// time.Time values are encoded as dates and UID values as UIDs. A struct that embeds a time.Time is not a
+// time.Time: it is encoded as the string its promoted MarshalText method returns, and a date cannot be
+// decoded into it.
 //
 // A value that implements Marshaler is encoded as the value its MarshalPlist method returns.
 // Otherwise, a value that implements encoding.TextMarshaler is encoded as the string its MarshalText method returns.
