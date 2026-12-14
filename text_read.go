@@ -502,10 +502,10 @@ func (p *textParser) parseGNUstepValue() cfValue {
 	case 'R':
 		return &cfReal{value: must(strconv.ParseFloat(v, 64))}
 	case 'B':
-		if v == "" {
-			p.failf("truncated GNUstep extended value")
+		if v != "Y" && v != "N" {
+			p.failf("invalid GNUstep boolean %q", v)
 		}
-		return cfBool(v[0] == 'Y')
+		return cfBool(v == "Y")
 	default: // 'D'
 		t, err := time.Parse(textDateLayout, v)
 		if err != nil {

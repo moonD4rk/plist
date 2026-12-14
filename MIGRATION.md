@@ -120,6 +120,7 @@ These documents are now a `*SyntaxError`, as they are for CoreFoundation and for
 - a backspace character between values, which v1 skipped as white space;
 - white space between the two hex digits of a byte of data, as in `<0 a>`. Between bytes it is still accepted;
 - a `\U` escape with no hex digit after it, which v1 read as U+0000;
+- a GNUstep boolean other than `<*BY>` and `<*BN>`. v1 read anything that does not start with `Y` as false, `<*Btrue>` included;
 - a string outside quotes that has a character above U+00FF in it, such as `(日本)`. v1 rejected only U+0080 to U+00FF there. Quoted, any character is accepted.
 
 ### OpenStep and GNUstep text

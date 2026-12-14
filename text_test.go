@@ -265,3 +265,13 @@ func TestTextBlockComments(t *testing.T) {
 		}
 	}
 }
+
+func TestGNUstepBooleans(t *testing.T) {
+	documents := map[string]bool{"<*BY>": true, "<*BN>": false, `<*B"Y">`: true, `<*B"N">`: false}
+	for document, want := range documents {
+		var got any
+		if err := Unmarshal([]byte(document), &got); err != nil || got != want {
+			t.Errorf("Unmarshal(%s) = %v with error %v, want %v", document, got, err, want)
+		}
+	}
+}
