@@ -189,6 +189,12 @@ A nil value is a nil pointer, a nil interface value or a nil result of `MarshalP
 - A nil element of an array is an error, `plist: cannot encode a nil array element`. v1 dropped it from XML and binary output, which moved the elements after it, and wrote an empty element in OpenStep and GNUstep, `(a,,b,)`, which `plutil` rejects. Remove nil elements before encoding if dropping them is what you want.
 - A nil value in a map is an error, `plist: cannot encode a nil map value for key "k"`. v1 left the key out. `plutil` rejects a null in both places as well.
 
+### Marshal methods, dates and interfaces
+
+- `MarshalPlist` and `MarshalText` are found behind any number of pointers and interface values, as in `encoding/json`. v1 looked one level deep, so a `**T` or a `*any` holding a `T` was written as the plain struct, without calling the method of `T`.
+- A `time.Time` held in an interface type that has methods, such as a field of type `fmt.Stringer`, is written as a date. v1 wrote the string its `MarshalText` returns. Any other value in such an interface is still an error unless it implements `Marshaler` or `encoding.TextMarshaler`.
+- A value that leads back to itself through pointers, interface values or `MarshalPlist` results alone is the error `plist: cannot encode a value that leads back to itself`: a `MarshalPlist` that returns its receiver, or `var x any; x = &x`. v1 ran out of stack or never returned.
+
 ### Binary dates
 
 A binary date is a 64-bit float of seconds since 2001. v2 converts the whole seconds exactly and rounds only the fraction. v1 rounded the nanoseconds since 1970 first, so a date after the year 2116 could be written a microsecond early, `23:47:01` coming back as `23:47:00.999999046`. The bytes written for a date with a fraction of a second can differ from v1's in the last bit.

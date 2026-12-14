@@ -532,3 +532,129 @@ func TestMarshalNamedByteElements(t *testing.T) {
 		}
 	}
 }
+
+type pointerMarshaler struct{ name string }
+
+func (p *pointerMarshaler) MarshalPlist() (any, error) { return "plist " + p.name, nil }
+
+type structWithText struct{ Name string }
+
+func (s structWithText) MarshalText() ([]byte, error) { return []byte("text " + s.Name), nil }
+
+type chainedMarshaler int
+
+func (c chainedMarshaler) MarshalPlist() (any, error) {
+	if c == 0 {
+		return "end", nil
+	}
+	return c - 1, nil
+}
+
+func TestMarshalMethodsBehindPointersAndInterfaces(t *testing.T) {
+	marshaler := &pointerMarshaler{name: "p"}
+	marshalerPtr := &marshaler
+	text := structWithText{Name: "s"}
+	textPtr := &text
+	var inAny any = &text
+	when := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	whenPtr := &when
+
+	values := map[string]struct {
+		value any
+		want  any
+	}{
+		"**T with MarshalPlist":     {marshalerPtr, "plist p"},
+		"***T with MarshalPlist":    {&marshalerPtr, "plist p"},
+		"*any with MarshalPlist":    {func() *any { var a any = marshaler; return &a }(), "plist p"},
+		"**T with MarshalText":      {&textPtr, "text s"},
+		"*any with MarshalText":     {&inAny, "text s"},
+		"**time.Time":               {&whenPtr, when},
+		"*any with a time":          {func() *any { var a any = when; return &a }(), when},
+		"**UID":                     {func() **UID { u := UID(7); p := &u; return &p }(), UID(7)},
+		"MarshalPlist of a result":  {chainedMarshaler(5), "end"},
+		"MarshalPlist in a pointer": {func() *chainedMarshaler { c := chainedMarshaler(2); return &c }(), "end"},
+	}
+	for name, tc := range values {
+		for _, format := range []Format{FormatXML, FormatBinary, FormatGNUstep} {
+			var got any
+			marshalThenUnmarshal(t, struct{ V any }{tc.value}, format, &got)
+			if value := got.(map[string]any)["V"]; !reflect.DeepEqual(value, tc.want) {
+				t.Errorf("%s in %s: decoded %#v, want %#v", name, format, value, tc.want)
+			}
+		}
+	}
+
+	var nilInner *pointerMarshaler
+	var got map[string]string
+	marshalThenUnmarshal(t, struct {
+		P **pointerMarshaler
+		N string
+	}{&nilInner, "n"}, FormatXML, &got)
+	if want := map[string]string{"N": "n"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("a pointer to a nil pointer: decoded %#v, want %#v", got, want)
+	}
+}
+
+type namedStringer struct{ Name string }
+
+func (namedStringer) String() string { return "stringer" }
+
+type stringerWithText struct{ namedStringer }
+
+func (stringerWithText) MarshalText() ([]byte, error) { return []byte("text"), nil }
+
+type stringerWithPlist struct{ namedStringer }
+
+func (stringerWithPlist) MarshalPlist() (any, error) { return []int{1}, nil }
+
+func TestMarshalValueInInterfaceWithMethods(t *testing.T) {
+	when := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	values := map[string]struct {
+		value fmt.Stringer
+		want  any
+	}{
+		"time.Time":        {when, when},
+		"*time.Time":       {&when, when},
+		"MarshalText":      {stringerWithText{}, "text"},
+		"*T, MarshalText":  {&stringerWithText{}, "text"},
+		"MarshalPlist":     {stringerWithPlist{}, []any{int64(1)}},
+		"*T, MarshalPlist": {&stringerWithPlist{}, []any{int64(1)}},
+	}
+	for name, tc := range values {
+		for _, format := range []Format{FormatXML, FormatBinary, FormatGNUstep} {
+			var got map[string]any
+			marshalThenUnmarshal(t, struct{ S fmt.Stringer }{tc.value}, format, &got)
+			if !reflect.DeepEqual(got["S"], tc.want) {
+				t.Errorf("%s in %s: decoded %#v, want %#v", name, format, got["S"], tc.want)
+			}
+		}
+	}
+
+	for name, value := range map[string]fmt.Stringer{"struct": namedStringer{}, "pointer": &namedStringer{}, "number": FormatXML} {
+		_, err := Marshal(struct{ S fmt.Stringer }{value}, FormatXML)
+		var typeErr *unsupportedTypeError
+		if !errors.As(err, &typeErr) || typeErr.typ.String() != "fmt.Stringer" {
+			t.Errorf("%s: error %v, want an unsupported type error for fmt.Stringer", name, err)
+		}
+	}
+}
+
+type selfMarshaler struct{}
+
+func (s selfMarshaler) MarshalPlist() (any, error) { return s, nil }
+
+func TestMarshalIndirectionCycles(t *testing.T) {
+	var self any
+	self = &self
+	type loop *loop
+	var pointer loop
+	pointer = &pointer
+
+	for name, value := range map[string]any{"*any that holds itself": self, "pointer to itself": pointer, "MarshalPlist returning its receiver": selfMarshaler{}} {
+		for _, format := range allFormats {
+			if data, err := Marshal(value, format); !errors.Is(err, errValueCycle) {
+				t.Errorf("%s in %s: Marshal = %q with error %v, want %v", name, format, data, err, errValueCycle)
+			}
+		}
+	}
+}

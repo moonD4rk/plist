@@ -87,7 +87,8 @@ func (e *Encoder) Encode(v any) (err error) {
 //
 // A value that implements Marshaler is encoded as the value its MarshalPlist method returns.
 // Otherwise, a value that implements encoding.TextMarshaler is encoded as the string its MarshalText method returns.
-// A method with a pointer receiver is called only for a pointer or an addressable value.
+// A method with a pointer receiver is called only for a pointer or an addressable value. The methods are
+// found behind any number of pointers and interface values, as a time.Time and a UID are.
 //
 // Slice and Array values are encoded as property list arrays, except for slices and arrays
 // of bytes (of any type whose underlying type is uint8), which are encoded as data.
@@ -118,12 +119,13 @@ func (e *Encoder) Encode(v any) (err error) {
 //
 // Pointer values encode as the value pointed to.
 //
-// Channel, complex, function and unsafe.Pointer values cannot be encoded, and neither can a value held in an
-// interface type that has methods, other than a nil pointer. Any attempt to do so causes Marshal to return
-// an error. Marshal returns the error of a MarshalPlist or MarshalText method as it is, and does not recover
-// a panic in one.
+// Channel, complex, function and unsafe.Pointer values cannot be encoded. Neither can a value held in an
+// interface type that has methods, unless it is a nil pointer or a time.Time, or implements Marshaler or
+// encoding.TextMarshaler. Any attempt to do so causes Marshal to return an error. Marshal returns the error
+// of a MarshalPlist or MarshalText method as it is, and does not recover a panic in one.
 //
-// Marshal does not detect cyclic data structures. Encoding one recurses until the program runs out of stack.
+// Marshal does not detect cyclic data structures. Encoding one recurses until the program runs out of stack,
+// unless the cycle is made of pointers, interface values and MarshalPlist results alone, which is an error.
 func Marshal(v any, format Format) ([]byte, error) {
 	return MarshalIndent(v, format, "")
 }
@@ -141,21 +143,6 @@ func MarshalIndent(v any, format Format, indent string) ([]byte, error) {
 }
 
 var timeType = reflect.TypeOf((*time.Time)(nil)).Elem()
-
-// isNil reports whether val is nil or an interface that holds a nil pointer.
-func isNil(val reflect.Value) bool {
-	if val.Kind() == reflect.Interface && !val.IsNil() {
-		val = val.Elem()
-	}
-	switch val.Kind() {
-	case reflect.Invalid:
-		return true
-	case reflect.Ptr, reflect.Interface:
-		return val.IsNil()
-	default:
-		return false
-	}
-}
 
 // implementation returns val as a T, or a pointer to val when val is addressable and the pointer is a T.
 func implementation[T any](val reflect.Value) (T, bool) {
@@ -175,14 +162,6 @@ func implementation[T any](val reflect.Value) (T, bool) {
 
 	var none T
 	return none, false
-}
-
-func (e *Encoder) marshalMarshaler(m Marshaler) cfValue {
-	value, err := m.MarshalPlist()
-	if err != nil {
-		panic(plistError{err})
-	}
-	return e.marshal(reflect.ValueOf(value))
 }
 
 // marshalTextMarshaler marshals a TextMarshaler to a plist string.
@@ -223,47 +202,58 @@ func (e *Encoder) marshalTime(val reflect.Value) cfValue {
 	return cfDate(t)
 }
 
-func innermostValue(val reflect.Value) reflect.Value {
-	for val.Kind() == reflect.Ptr || (val.Kind() == reflect.Interface && val.NumMethod() == 0) {
-		val = val.Elem()
+// The most pointers, interface values and MarshalPlist results that are followed to reach one value.
+// A longer chain is one that leads back to itself.
+const maxIndirections = 1000
+
+// resolve follows pointers, interface values and MarshalPlist results to the value that is encoded, which
+// is invalid for nil. held is the interface type with methods that the value was in, or nil.
+func (e *Encoder) resolve(val reflect.Value) (resolved reflect.Value, held reflect.Type) {
+	for hops := 0; hops <= maxIndirections; hops++ {
+		if !val.IsValid() {
+			return val, nil
+		}
+		if val.Kind() == reflect.Ptr || val.Kind() == reflect.Interface {
+			if val.IsNil() {
+				return reflect.Value{}, nil
+			}
+			if val.Kind() == reflect.Interface && val.NumMethod() > 0 && held == nil {
+				held = val.Type()
+			}
+			val = val.Elem()
+			continue
+		}
+
+		m, ok := implementation[Marshaler](val)
+		if !ok {
+			return val, held
+		}
+		result, err := m.MarshalPlist()
+		if err != nil {
+			panic(plistError{err})
+		}
+		val, held = reflect.ValueOf(result), nil
 	}
-	return val
+	panic(plistError{errValueCycle})
 }
 
 func (e *Encoder) marshal(val reflect.Value) cfValue {
-	if isNil(val) {
+	val, held := e.resolve(val)
+	if !val.IsValid() {
 		return nil
 	}
+	typ := val.Type()
 
-	if m, ok := implementation[Marshaler](val); ok {
-		return e.marshalMarshaler(m)
-	}
-
-	// time.Time implements TextMarshaler, but we need to store it in RFC3339
-	if val.Type() == timeType {
+	// time.Time has a MarshalText method, which would make a string of the date.
+	if typ == timeType {
 		return e.marshalTime(val)
 	}
-	if val.Kind() == reflect.Ptr || (val.Kind() == reflect.Interface && val.NumMethod() == 0) {
-		ival := innermostValue(val)
-		if ival.IsValid() && ival.Type() == timeType {
-			return e.marshalTime(ival)
-		}
-	}
-
-	// Check for text marshaler.
 	if tm, ok := implementation[encoding.TextMarshaler](val); ok {
 		return e.marshalTextMarshaler(tm)
 	}
-
-	// Descend into pointers or interfaces
-	val = innermostValue(val)
-
-	// We got this far and still may have an invalid anything or nil ptr/interface
-	if !val.IsValid() || ((val.Kind() == reflect.Ptr || val.Kind() == reflect.Interface) && val.IsNil()) {
-		return nil
+	if held != nil {
+		panic(plistError{&unsupportedTypeError{held}})
 	}
-
-	typ := val.Type()
 
 	if typ == uidType {
 		if val.Uint() > math.MaxUint32 {
