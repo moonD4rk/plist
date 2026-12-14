@@ -14,6 +14,7 @@ var InvalidXMLPlists = []struct {
 	{"unknown element doct", "<plist><doct><key>helo</key><string></string></doct></plist>"},
 	{"dict with string instead of key", "<plist><dict><string>helo</string></dict></plist>"},
 	{"dict with key but no value", "<plist><dict><key>helo</key></dict></plist>"},
+	{"dict with two keys in a row", "<plist><dict><key>a</key><key>b</key><string>v</string></dict></plist>"},
 	{"integer with non-numeric value", "<plist><integer>helo</integer></plist>"},
 	{"empty integer", "<plist><integer></integer></plist>"},
 	{"real with non-numeric value", "<plist><real>helo</real></plist>"},
@@ -30,18 +31,29 @@ var InvalidXMLPlists = []struct {
 	{"truncated array tag", "<plist><array>"},
 	{"self-closing empty plist", "<plist/>"},
 	{"truncated XML", "<pl"},
+	{"unclosed true tag", "<plist><true>"},
+	{"unclosed false tag in plist", "<plist><false></plist>"},
+	{"unclosed plist tag", "<plist><true/>"},
+	{"truncated plist end tag", "<plist><true/></plist"},
+	{"unclosed root tag", "<true>"},
+	{"two values in plist", "<plist><true/><false/></plist>"},
 	{"binary plist magic as XML", "bplist00"},
 }
 
 func TestVariousIllegalXMLPlists(t *testing.T) {
+	// The XML parser leaves these to the text parser, as it finds no element in them.
+	declined := map[string]bool{"truncated XML": true, "binary plist magic as XML": true}
 	for i, tc := range InvalidXMLPlists {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.Name), func(t *testing.T) {
 			d := newXMLParser([]byte(tc.Data))
 			_, err := d.parseDocument()
-			if err == nil {
-				t.Errorf("expected error for invalid plist %q, got nil", tc.Data)
-			} else {
-				t.Logf("Error: %v", err)
+			var syntaxErr *SyntaxError
+			if _, notXML := err.(notXMLError); declined[tc.Name] {
+				if !notXML {
+					t.Errorf("error for %q is %v, want the XML parser to decline it", tc.Data, err)
+				}
+			} else if !errors.As(err, &syntaxErr) || syntaxErr.Format != FormatXML {
+				t.Errorf("error for %q is %v, want an XML syntax error", tc.Data, err)
 			}
 		})
 	}
