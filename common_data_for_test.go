@@ -636,8 +636,8 @@ var tests = []TestData{
 			"\u0100": "hundred",
 		},
 		Documents: map[Format][]byte{
-			FormatOpenStep: []byte(`{"\a"="\b";` + "\"\t\r\"=\"\n\";" + `"\v"="\f";"\\"="\"";"\310"=wat;"\U0100"=hundred;}`),
-			FormatGNUstep:  []byte(`{"\a"="\b";` + "\"\t\r\"=\"\n\";" + `"\v"="\f";"\\"="\"";"\310"=wat;"\U0100"=hundred;}`),
+			FormatOpenStep: []byte(`{"\a"="\b";` + "\"\t\r\"=\"\n\";" + `"\v"="\f";"\\"="\"";"\U00c8"=wat;"\U0100"=hundred;}`),
+			FormatGNUstep:  []byte(`{"\a"="\b";` + "\"\t\r\"=\"\n\";" + `"\v"="\f";"\\"="\"";"\U00c8"=wat;"\U0100"=hundred;}`),
 		},
 	},
 	{

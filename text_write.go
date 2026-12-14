@@ -77,14 +77,9 @@ func (w *textWriter) quote(s string) string {
 			high, low := utf16.EncodeRune(r)
 			writeUnicodeEscape(&b, high)
 			writeUnicodeEscape(&b, low)
-		case r > 0xFF:
-			needsQuotes = true
-			writeUnicodeEscape(&b, r)
 		case r > 0x7F:
 			needsQuotes = true
-			// Always three octal digits for U+0080 to U+00FF.
-			b.WriteByte('\\')
-			b.WriteString(strconv.FormatInt(int64(r), 8))
+			writeUnicodeEscape(&b, r)
 		default:
 			c := byte(r)
 			if w.quoted.containsByte(c) {
