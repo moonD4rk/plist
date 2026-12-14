@@ -271,16 +271,12 @@ func TestUnmarshalNumberOutOfRange(t *testing.T) {
 }
 
 func TestUnmarshalNonNegativeSignedIntoUnsigned(t *testing.T) {
-	int128HighOnesLowFive := "bplist00\x14\xff\xff\xff\xff\xff\xff\xff\xff\x00\x00\x00\x00\x00\x00\x00\x05\x08" +
-		"\x00\x00\x00\x00\x00\x00\x01\x01\x00\x00\x00\x00\x00\x00\x00\x01" +
-		"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x19"
 	tests := []struct {
 		document string
 		want     uint64
 	}{
 		{xmlPreamble + `<plist version="1.0"><integer>-0</integer></plist>`, 0},
 		{`<*I-0>`, 0},
-		{int128HighOnesLowFive, 5},
 	}
 	for _, tc := range tests {
 		var got uint64

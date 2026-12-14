@@ -126,8 +126,9 @@ func startsWithTag(data []byte) bool {
 // returns an error. So does a number outside the range of its target type; a real stored in a float32
 // is rounded to float32 precision.
 //
-// Go has no 128-bit integer type, so Unmarshal keeps the low 64 bits of a 128-bit integer in a binary
-// property list. CoreFoundation writes some large 64-bit values that way, with an empty high half.
+// A binary property list can hold a 128-bit integer, which is how CoreFoundation writes the numbers from
+// 2^63 to 2^64-1. Go has no such type, so a 128-bit integer outside the range -2^63 to 2^64-1 makes the
+// document malformed.
 //
 // An OpenStep property list stores every value as a string. Unmarshal parses such a string as the
 // number, boolean or date that the Go value it is stored in needs: integers in decimal and in the range

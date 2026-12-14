@@ -294,10 +294,11 @@ func (p *binaryParser) readScalar(off uint64) cfValue {
 		}
 	case markerInt:
 		lo, hi, _ := p.readInt(off)
-		return &cfInteger{
-			signed: hi == signedHighBits, // a signed integer is stored as a 128-bit integer with the top 64 bits set
-			value:  lo,
+		// The high half is all zeros for a number below 2^64 and all ones for a negative one down to -2^63.
+		if hi != 0 && (hi != signedHighBits || int64(lo) >= 0) {
+			panic(fmt.Errorf("integer at offset 0x%x does not fit in 64 bits", off))
 		}
+		return &cfInteger{signed: hi == signedHighBits, value: lo}
 	case markerReal:
 		switch 1 << (marker & 0x0F) {
 		case 4:

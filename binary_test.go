@@ -12,13 +12,50 @@ import (
 	"time"
 )
 
+func int128Bplist(hi, lo uint64) []byte {
+	object := make([]byte, 17)
+	object[0] = markerInt | 4
+	binary.BigEndian.PutUint64(object[1:], hi)
+	binary.BigEndian.PutUint64(object[9:], lo)
+	return singleObjectBplist(object...)
+}
+
 func TestBplistInt128(t *testing.T) {
-	bplist := []byte{0x62, 0x70, 0x6c, 0x69, 0x73, 0x74, 0x30, 0x30, 0x14, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x19}
-	expected := uint64(0x090a0b0c0d0e0f10)
-	d := newBinaryParser(bplist)
-	pval, _ := d.parseDocument()
-	if pinteger, ok := pval.(*cfInteger); !ok || pinteger.value != expected {
-		t.Error("Expected", expected, "received", pval)
+	const ones = math.MaxUint64
+	values := []struct {
+		hi, lo uint64
+		want   any
+	}{
+		{0, 5, int64(5)},
+		{0, math.MaxInt64, int64(math.MaxInt64)},
+		{0, 1 << 63, uint64(1 << 63)},
+		{0, ones, uint64(ones)},
+		{ones, ones, int64(-1)},
+		{ones, 1 << 63, int64(math.MinInt64)},
+	}
+	for _, tc := range values {
+		var got any
+		if err := Unmarshal(int128Bplist(tc.hi, tc.lo), &got); err != nil || got != tc.want {
+			t.Errorf("%#x:%#x: decoded %#v with error %v, want %#v", tc.hi, tc.lo, got, err, tc.want)
+		}
+	}
+
+	tooLarge := [][2]uint64{{1, 5}, {0x0102030405060708, 0x090a0b0c0d0e0f10}, {ones, 5}, {ones, math.MaxInt64}, {1 << 63, 0}, {ones - 1, ones}}
+	for _, tc := range tooLarge {
+		var got any
+		err := Unmarshal(int128Bplist(tc[0], tc[1]), &got)
+		var syntaxErr *SyntaxError
+		if !errors.As(err, &syntaxErr) || syntaxErr.Format != FormatBinary {
+			t.Errorf("%#x:%#x: decoded %#v with error %v, want a binary syntax error", tc[0], tc[1], got, err)
+		}
+	}
+
+	for _, value := range []uint64{1 << 63, ones} {
+		var got uint64
+		marshalThenUnmarshal(t, value, FormatBinary, &got)
+		if got != value {
+			t.Errorf("decoded %d, want %d", got, value)
+		}
 	}
 }
 
