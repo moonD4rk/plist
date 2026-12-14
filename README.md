@@ -137,6 +137,17 @@ case errors.Is(err, plist.ErrLimitExceeded):
 }
 ```
 
+## Untrusted input
+
+`Unmarshal` and `Decoder.Decode` are meant for documents from any source. Whatever the input, they return a result or an error without panicking, their time and memory grow linearly with the size of the input, and nesting and the expansion of shared references are limited (see [Decoding limits](#decoding-limits)). A document that breaks one of these promises is a security bug.
+
+Left to the caller:
+
+- **Input size.** The package does not limit it. Wrap the reader in `io.LimitReader`, or a request body in `http.MaxBytesReader`.
+- **Panics in your own code.** A panic in a `MarshalPlist`, `UnmarshalPlist`, `MarshalText` or `UnmarshalText` method, or in an `io.Reader` or `io.Writer`, is not recovered. When you decode in a goroutine of your own, recover there if such a panic must not end the program.
+- **Methods called for shared values.** A binary property list can refer to one value from many places. `UnmarshalPlist` and `UnmarshalText` run for every reference, and `UnmarshalText` gets its own copy of the string each time, so their cost can grow beyond the size of the document.
+- **Telling errors apart.** `errors.Is(err, plist.ErrLimitExceeded)` reports a document over a limit, and a `*plist.SyntaxError` a malformed one (see [Errors](#errors)).
+
 ## Decoding limits
 
 `Unmarshal` and `Decoder.Decode` return an error that wraps `plist.ErrLimitExceeded` for a document that asks for an unreasonable amount of work:
