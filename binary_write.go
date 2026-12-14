@@ -104,7 +104,7 @@ func (w *binaryWriter) write(b []byte) {
 	n, err := w.out.Write(b)
 	w.written += uint64(n)
 	if err != nil {
-		panic(err)
+		panic(plistError{err})
 	}
 }
 
@@ -204,7 +204,7 @@ func (w *binaryWriter) writeObject(value cfValue) {
 	case cfUID:
 		w.writeUID(UID(value))
 	default:
-		panic(fmt.Errorf("unknown plist type %T", value))
+		panic(plistError{fmt.Errorf("unknown plist type %T", value)})
 	}
 }
 
@@ -215,7 +215,7 @@ func (w *binaryWriter) writeSizedInt(n uint64, nbytes int) {
 		binary.BigEndian.PutUint64(b[:], n)
 		w.write(b[8-nbytes:])
 	default:
-		panic(errors.New("illegal integer size"))
+		panic(plistError{errors.New("illegal integer size")})
 	}
 }
 
@@ -317,7 +317,7 @@ func (w *binaryWriter) writeDict(dict *cfDict) {
 	for i, k := range dict.keys {
 		index, ok := w.indexOf(cfString(k))
 		if !ok {
-			panic(errors.New("failed to find key " + k + " in object map during serialization"))
+			panic(plistError{errors.New("failed to find key " + k + " in object map during serialization")})
 		}
 		refs[i] = index
 	}
@@ -325,7 +325,7 @@ func (w *binaryWriter) writeDict(dict *cfDict) {
 	for i, v := range dict.values {
 		index, ok := w.indexOf(v)
 		if !ok {
-			panic(errors.New("failed to find value in object map during serialization"))
+			panic(plistError{errors.New("failed to find value in object map during serialization")})
 		}
 		refs[i+count] = index
 	}
@@ -340,7 +340,7 @@ func (w *binaryWriter) writeArray(values []cfValue) {
 	for _, v := range values {
 		index, ok := w.indexOf(v)
 		if !ok {
-			panic(errors.New("failed to find value in object map during serialization"))
+			panic(plistError{errors.New("failed to find value in object map during serialization")})
 		}
 
 		w.writeSizedInt(index, w.refSize)

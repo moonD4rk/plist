@@ -84,6 +84,18 @@ func (notXMLError) Error() string {
 	return "plist: not an XML property list"
 }
 
+// plistError marks a panic raised by this package, so that recovering it leaves every other panic alone.
+type plistError struct{ err error }
+
+// recovered returns the error a panic of this package carries and panics again with any other value.
+func recovered(r any) error {
+	e, ok := r.(plistError)
+	if !ok {
+		panic(r)
+	}
+	return e.err
+}
+
 func must[T any](value T, err error) T {
 	if err != nil {
 		panic(err)

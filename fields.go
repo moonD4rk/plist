@@ -152,7 +152,7 @@ func (f field) fieldForDecode(v reflect.Value) reflect.Value {
 		if i > 0 && v.Kind() == reflect.Ptr && v.Type().Elem().Kind() == reflect.Struct {
 			if v.IsNil() {
 				if !v.CanSet() {
-					panic(fmt.Errorf("plist: cannot set embedded pointer to unexported struct type %v", v.Type().Elem()))
+					panic(plistError{fmt.Errorf("plist: cannot set embedded pointer to unexported struct type %v", v.Type().Elem())})
 				}
 				v.Set(reflect.New(v.Type().Elem()))
 			}

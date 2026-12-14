@@ -50,7 +50,7 @@ func newTextWriter(w io.Writer, format Format, indent string) *textWriter {
 
 func (w *textWriter) write(b []byte) {
 	if _, err := w.out.Write(b); err != nil {
-		panic(err)
+		panic(plistError{err})
 	}
 }
 

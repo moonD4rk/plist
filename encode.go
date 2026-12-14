@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"reflect"
-	"runtime"
 	"time"
 )
 
@@ -46,20 +45,13 @@ func (e *Encoder) Encode(v any) (err error) {
 
 	defer func() {
 		if r := recover(); r != nil {
-			if _, ok := r.(runtime.Error); ok {
-				panic(r)
-			}
-			if rerr, ok := r.(error); ok {
-				err = rerr
-			} else {
-				panic(r)
-			}
+			err = recovered(r)
 		}
 	}()
 
 	root := e.marshal(reflect.ValueOf(v))
 	if root == nil {
-		panic(errors.New("plist: no root element to encode"))
+		panic(plistError{errors.New("plist: no root element to encode")})
 	}
 
 	switch e.format {
@@ -127,6 +119,8 @@ func (e *Encoder) Encode(v any) (err error) {
 //
 // Channel, complex, function and unsafe.Pointer values cannot be encoded, and neither can a value held in an
 // interface type that has methods. Any attempt to do so causes Marshal to return an error.
+// Marshal returns the error of a MarshalPlist or MarshalText method as it is, and does not recover a
+// panic in one.
 //
 // Marshal does not detect cyclic data structures. Encoding one recurses until the program runs out of stack.
 func Marshal(v any, format Format) ([]byte, error) {
@@ -185,7 +179,7 @@ func implementation[T any](val reflect.Value) (T, bool) {
 func (e *Encoder) marshalMarshaler(m Marshaler) cfValue {
 	value, err := m.MarshalPlist()
 	if err != nil {
-		panic(err)
+		panic(plistError{err})
 	}
 	return e.marshal(reflect.ValueOf(value))
 }
@@ -194,7 +188,7 @@ func (e *Encoder) marshalMarshaler(m Marshaler) cfValue {
 func (e *Encoder) marshalTextMarshaler(tm encoding.TextMarshaler) cfValue {
 	s, err := tm.MarshalText()
 	if err != nil {
-		panic(err)
+		panic(plistError{err})
 	}
 	return cfString(s)
 }
@@ -314,7 +308,7 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 		return &cfArray{values}
 	case reflect.Map:
 		if typ.Key().Kind() != reflect.String {
-			panic(&unsupportedTypeError{typ})
+			panic(plistError{&unsupportedTypeError{typ}})
 		}
 
 		l := val.Len()
@@ -330,6 +324,6 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 		}
 		return dict
 	default:
-		panic(&unsupportedTypeError{typ})
+		panic(plistError{&unsupportedTypeError{typ}})
 	}
 }
