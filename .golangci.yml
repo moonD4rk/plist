@@ -110,7 +110,6 @@ linters:
       check-type-assertions: false
     gosec:
       excludes:
-        - G103 # unsafe usage — intentional for zero-copy string parsing in binary plist
         - G115 # integer overflow on conversion — false positives on safe narrowing
         - G601 # implicit memory aliasing in for loop — fixed in Go 1.22, acceptable in Go 1.20
     misspell:

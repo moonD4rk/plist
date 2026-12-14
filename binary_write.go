@@ -87,8 +87,7 @@ func (w *binaryWriter) add(value cfValue) {
 	case cfString:
 		w.strings[string(value)] = index
 	case cfData:
-		// The key views the bytes instead of copying them; they do not change while the document is written.
-		w.data[zeroCopy8BitString(value, 0, len(value))] = index
+		w.data[string(value)] = index
 	case *cfInteger:
 		w.integers[*value] = index
 	case *cfReal:

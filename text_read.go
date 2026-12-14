@@ -105,7 +105,7 @@ func decodeUTF16(b []byte, order binary.ByteOrder) (string, error) {
 
 func decodeTextInput(b []byte) (string, error) {
 	if len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
-		return zeroCopy8BitString(b, 3, len(b)-3), nil
+		return string(b[3:]), nil
 	}
 	if len(b) >= 2 {
 		switch {
@@ -121,7 +121,7 @@ func decodeTextInput(b []byte) (string, error) {
 			return decodeUTF16(b, binary.LittleEndian)
 		}
 	}
-	return zeroCopy8BitString(b, 0, len(b)), nil
+	return string(b), nil
 }
 
 func (p *textParser) parseDocument() (root cfValue, parseError error) {
