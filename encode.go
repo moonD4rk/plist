@@ -77,9 +77,9 @@ func (e *Encoder) Encode(v any) (err error) {
 //
 // Marshal traverses the value v recursively.
 // The property list formats bear no representation for nil values: a nil pointer, a nil interface value and
-// a nil result of MarshalPlist are an error as the root value and are left out anywhere else.
-// A struct field or map entry holding one is not written, and an array element is skipped.
-// (The OpenStep and GNUstep formats write an empty array element in its place, which this package skips when decoding.)
+// a nil result of MarshalPlist are an error as the root value and are left out anywhere else, in every format.
+// A struct field or map entry holding one is not written, and an array element is skipped. The MarshalPlist
+// or MarshalText method of a nil pointer is not called.
 //
 // Strings, integers of varying size, floats and booleans are encoded as the property list type of the same kind.
 // The OpenStep format has only strings and stores them all as such.
@@ -120,9 +120,7 @@ func (e *Encoder) Encode(v any) (err error) {
 // Of several fields with the same key, only the one embedded least deeply is encoded. If several share
 // that depth, the one whose tag gives the key is encoded if it is the only such field, and none otherwise.
 //
-// Pointer values encode as the value pointed to. A nil pointer or interface value is left out of the
-// array, dictionary or struct that holds it, in every format and without a call to its MarshalPlist or
-// MarshalText method. At the root it is an error.
+// Pointer values encode as the value pointed to.
 //
 // Channel, complex, function and unsafe.Pointer values cannot be encoded, and neither can a value held in an
 // interface type that has methods. Any attempt to do so causes Marshal to return an error.
