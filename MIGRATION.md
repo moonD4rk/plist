@@ -119,9 +119,12 @@ A panic in an `UnmarshalPlist` or `UnmarshalText` method, or in the `io.Reader` 
 
 ### nil values
 
-- The `MarshalPlist` or `MarshalText` method of a nil pointer is not called; the pointer is left out like any other nil value, as in `encoding/json`. v1 called pointer-receiver methods on a nil pointer.
-- A nil element of an array is left out in every format. v1's OpenStep and GNUstep output had an empty element in its place, `(a,,b,)`, which `plutil` rejects.
-- A nil pointer held in an interface type that has methods, such as a field of type `error` or `fmt.Stringer`, is left out too. v1 returned an error for it. Any other value in such an interface is still an error.
+A nil value is a nil pointer, a nil interface value or a nil result of `MarshalPlist`. Property lists have no way to write one.
+
+- The `MarshalPlist` or `MarshalText` method of a nil pointer is not called; the pointer is treated like any other nil value, as in `encoding/json`. v1 called pointer-receiver methods on a nil pointer. As the root value, such a pointer is now the error `plist: no root element to encode`, where v1 wrote what its method returned.
+- A nil struct field is left out, as in v1. That now includes a nil pointer held in an interface type that has methods, such as a field of type `error` or `fmt.Stringer`, for which v1 returned an error.
+- A nil element of an array is an error, `plist: cannot encode a nil array element`. v1 dropped it from XML and binary output, which moved the elements after it, and wrote an empty element in OpenStep and GNUstep, `(a,,b,)`, which `plutil` rejects. Remove nil elements before encoding if dropping them is what you want.
+- A nil value in a map is an error, `plist: cannot encode a nil map value for key "k"`. v1 left the key out. `plutil` rejects a null in both places as well.
 
 ### OpenStep and GNUstep strings
 
