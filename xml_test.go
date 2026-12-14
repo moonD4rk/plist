@@ -60,11 +60,25 @@ var InvalidXMLPlists = []struct {
 	{"white space in true", "<plist><true> </true></plist>"},
 	{"comment in true", "<plist><true><!--c--></true></plist>"},
 	{"text in false", "<plist><false>0</false></plist>"},
+	{"prefixed element", "<plist><x:true/></plist>"},
+	{"prefixed key", "<plist><dict><x:key>a</x:key><true/></dict></plist>"},
+	{"prefixed end tag", "<plist><true></x:true></plist>"},
+	{"declared prefix", `<plist xmlns:x="u"><x:true/></plist>`},
+	{"array closed as dict", "<plist><array></dict></plist>"},
+	{"dict closed as plist", "<plist><dict></plist>"},
+	{"string closed as key", "<plist><string>a</key></plist>"},
+	{"plist closed as array", "<plist><true/></array>"},
+	{"empty plist closed as array", "<plist></array>"},
 }
 
 func TestVariousIllegalXMLPlists(t *testing.T) {
 	// The XML parser leaves these to the text parser, as it finds no element in them.
 	declined := map[string]bool{"truncated XML": true, "binary plist magic as XML": true}
+	for _, document := range []string{"<x:plist><true/></x:plist>", "</plist>", "<html></html>"} {
+		if _, err := newXMLParser([]byte(document)).parseDocument(); err != (notXMLError{}) {
+			t.Errorf("error for %q is %v, want the XML parser to decline it", document, err)
+		}
+	}
 	for i, tc := range InvalidXMLPlists {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.Name), func(t *testing.T) {
 			d := newXMLParser([]byte(tc.Data))
@@ -132,6 +146,8 @@ func TestXMLBetweenElements(t *testing.T) {
 		"<plist><?pi x?><array><?pi x?><true/></array></plist>",
 		"<!--c--> <plist><array><true/></array></plist>",
 		"<plist><array><true/></array></plist>trailing text",
+		`<plist version="1.0" xmlns="http://example.com" other="x"><array a="b"><true c="d"/></array></plist>`,
+		"<plist ><array ><true /></array ></plist >",
 	}
 	for _, document := range documents {
 		var got []bool

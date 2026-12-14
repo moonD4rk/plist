@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"runtime"
 	"strconv"
 	"strings"
@@ -53,13 +54,15 @@ func (p *xmlParser) parseDocument() (root cfValue, parseError error) {
 
 	sawMarkup := false
 	for {
-		token, err := p.decoder.Token()
+		token, err := p.decoder.RawToken()
 		if err != nil {
 			return nil, notXMLError{}
 		}
 		switch token := token.(type) {
 		case xml.StartElement:
 			return p.parseElement(token), nil
+		case xml.EndElement:
+			return nil, notXMLError{}
 		case xml.CharData:
 			if !sawMarkup && !isWhiteSpace(token) {
 				return nil, notXMLError{}
@@ -71,12 +74,30 @@ func (p *xmlParser) parseDocument() (root cfValue, parseError error) {
 	}
 }
 
+// nextToken reads raw tokens, which keep the prefix of a name apart from its local part, so the readers
+// below match each end tag to its start tag themselves.
 func (p *xmlParser) nextToken() xml.Token {
-	token, err := p.decoder.Token()
+	token, err := p.decoder.RawToken()
+	if errors.Is(err, io.EOF) {
+		panic(io.ErrUnexpectedEOF)
+	}
 	if err != nil {
 		panic(err)
 	}
 	return token
+}
+
+func qualifiedName(name xml.Name) string {
+	if name.Space == "" {
+		return name.Local
+	}
+	return name.Space + ":" + name.Local
+}
+
+func requireEndOf(element string, end xml.EndElement) {
+	if end.Name.Space != "" || end.Name.Local != element {
+		panic(fmt.Errorf("element <%s> closed by </%s>", element, qualifiedName(end.Name)))
+	}
 }
 
 // nextTag returns the next start or end tag. Like CoreFoundation, it lets only white space, comments and
@@ -113,6 +134,7 @@ func (p *xmlParser) text(element string) string {
 		case xml.CharData:
 			text += string(token)
 		case xml.EndElement:
+			requireEndOf(element, token)
 			return text
 		default:
 			panic(fmt.Errorf("unexpected markup in <%s>", element))
@@ -128,24 +150,29 @@ func (p *xmlParser) parseElement(element xml.StartElement) cfValue {
 	}
 	defer func() { p.depth-- }()
 
-	switch element.Name.Local {
+	name := element.Name.Local
+	if element.Name.Space != "" {
+		// CoreFoundation knows no namespaces: to it, x:dict is an element it has never heard of.
+		name = ""
+	}
+	switch name {
 	case xmlPlistTag:
 		return p.parsePlist()
 	case xmlStringTag:
-		return cfString(p.text(element.Name.Local))
+		return cfString(p.text(name))
 	case xmlIntegerTag:
-		return parseXMLInteger(p.text(element.Name.Local))
+		return parseXMLInteger(p.text(name))
 	case xmlRealTag:
-		return &cfReal{value: must(strconv.ParseFloat(p.text(element.Name.Local), 64))}
+		return &cfReal{value: must(strconv.ParseFloat(p.text(name), 64))}
 	case xmlTrueTag, xmlFalseTag:
-		if p.text(element.Name.Local) != "" {
-			panic(fmt.Errorf("non-empty <%s>", element.Name.Local))
+		if p.text(name) != "" {
+			panic(fmt.Errorf("non-empty <%s>", name))
 		}
-		return cfBool(element.Name.Local == xmlTrueTag)
+		return cfBool(name == xmlTrueTag)
 	case xmlDateTag:
-		return cfDate(must(time.ParseInLocation(time.RFC3339, p.text(element.Name.Local), time.UTC)))
+		return cfDate(must(time.ParseInLocation(time.RFC3339, p.text(name), time.UTC)))
 	case xmlDataTag:
-		return cfData(must(base64.StdEncoding.DecodeString(base64Whitespace.Replace(p.text(element.Name.Local)))))
+		return cfData(must(base64.StdEncoding.DecodeString(base64Whitespace.Replace(p.text(name)))))
 	case xmlDictTag:
 		return p.parseDict()
 	case xmlArrayTag:
@@ -156,16 +183,15 @@ func (p *xmlParser) parseElement(element xml.StartElement) cfValue {
 		// An OpenStep document can start with data that looks like an element, as in <abab>.
 		panic(notXMLError{})
 	}
-	panic(fmt.Errorf("encountered unknown element %s", element.Name.Local))
+	panic(fmt.Errorf("encountered unknown element %s", qualifiedName(element.Name)))
 }
 
 func (p *xmlParser) parsePlist() cfValue {
 	for {
 		switch token := p.nextTag().(type) {
 		case xml.EndElement:
-			if token.Name.Local == xmlPlistTag {
-				panic(errors.New("invalid empty <plist/>"))
-			}
+			requireEndOf(xmlPlistTag, token)
+			panic(errors.New("invalid empty <plist/>"))
 		case xml.StartElement:
 			value := p.parseElement(token)
 			p.parsePlistEnd()
@@ -176,8 +202,9 @@ func (p *xmlParser) parsePlist() cfValue {
 
 func (p *xmlParser) parsePlistEnd() {
 	for {
-		switch p.nextTag().(type) {
+		switch token := p.nextTag().(type) {
 		case xml.EndElement:
+			requireEndOf(xmlPlistTag, token)
 			return
 		case xml.StartElement:
 			panic(errors.New("more than one value in <plist>"))
@@ -212,15 +239,14 @@ func (p *xmlParser) parseDict() cfValue {
 	for {
 		switch token := p.nextTag().(type) {
 		case xml.EndElement:
-			if token.Name.Local == xmlDictTag {
-				if key != nil {
-					panic(errors.New("missing value in dictionary"))
-				}
-				dict := &cfDict{keys: keys, values: values}
-				return dict.maybeUID(false)
+			requireEndOf(xmlDictTag, token)
+			if key != nil {
+				panic(errors.New("missing value in dictionary"))
 			}
+			dict := &cfDict{keys: keys, values: values}
+			return dict.maybeUID(false)
 		case xml.StartElement:
-			if token.Name.Local == xmlKeyTag {
+			if token.Name.Space == "" && token.Name.Local == xmlKeyTag {
 				if key != nil {
 					panic(errors.New("missing value in dictionary"))
 				}
@@ -243,9 +269,8 @@ func (p *xmlParser) parseArray() *cfArray {
 	for {
 		switch token := p.nextTag().(type) {
 		case xml.EndElement:
-			if token.Name.Local == xmlArrayTag {
-				return &cfArray{values}
-			}
+			requireEndOf(xmlArrayTag, token)
+			return &cfArray{values}
 		case xml.StartElement:
 			values = append(values, p.parseElement(token))
 		}
