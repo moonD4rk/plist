@@ -89,6 +89,7 @@ The target must be a non-nil pointer. Otherwise `Unmarshal` returns an error, fo
 | Go array target, for an array or data | elements past the decoded ones kept their values | they are zeroed; an array too short for the decoded elements is an `*UnmarshalTypeError` |
 | Interface that holds a non-nil pointer | replaced by a new value | decoded into the value the pointer points to, as in `encoding/json` |
 | Dictionary decoded into a `time.Time` | no error, zero time | `*UnmarshalTypeError` |
+| Dictionary decoded into a `map[any]T` | a map with `string` keys in the interface | `*UnmarshalTypeError`: the key type must be a string type, as it must be for `Marshal` |
 | OpenStep string that does not parse as its target type | `strconv` or `time` error | `*UnmarshalTypeError` |
 
 If decoding into a slice or a Go array fails, the slice or array is left as it was.

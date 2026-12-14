@@ -468,7 +468,7 @@ func (d *Decoder) unmarshalDict(dict *cfDict, dst reflect.Value) {
 			}
 		}
 	case reflect.Map:
-		if !stringType.ConvertibleTo(typ.Key()) {
+		if typ.Key().Kind() != reflect.String {
 			panic(plistError{&UnmarshalTypeError{Value: dict.typeName(), Type: typ}})
 		}
 		if dst.IsNil() {

@@ -2,6 +2,7 @@ package plist
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"reflect"
 	"sync"
@@ -366,5 +367,27 @@ func TestUnmarshalIntoPointerInInterface(t *testing.T) {
 	a, b = &b, &a
 	if err := Unmarshal(document, &a); err != nil || !reflect.DeepEqual(a, decoded) || b != any(&a) {
 		t.Errorf("two interfaces holding pointers to each other: hold %#v and %#v with error %v", a, b, err)
+	}
+}
+
+type keyName string
+
+func TestUnmarshalMapKeyTypes(t *testing.T) {
+	document := []byte(xmlPreamble + `<plist version="1.0"><dict><key>a</key><integer>1</integer></dict></plist>`)
+
+	var named map[keyName]int
+	if err := Unmarshal(document, &named); err != nil || !reflect.DeepEqual(named, map[keyName]int{"a": 1}) {
+		t.Errorf("map with a named string key: decoded %v with error %v", named, err)
+	}
+
+	for _, target := range []any{new(map[any]int), new(map[int]int), new(map[fmt.Stringer]int), new(map[[1]byte]int)} {
+		err := Unmarshal(document, target)
+		var typeErr *UnmarshalTypeError
+		if !errors.As(err, &typeErr) || typeErr.Value != "dictionary" || typeErr.Type != reflect.TypeOf(target).Elem() {
+			t.Errorf("%T: error %v, want an UnmarshalTypeError for a dictionary", target, err)
+		}
+		if _, err := Marshal(reflect.MakeMap(reflect.TypeOf(target).Elem()).Interface(), FormatXML); err == nil {
+			t.Errorf("%T: Marshal accepts a map that Unmarshal rejects", target)
+		}
 	}
 }
