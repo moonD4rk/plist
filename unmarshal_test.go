@@ -163,8 +163,8 @@ func TestUnmarshalWithoutPointer(t *testing.T) {
 	}
 
 	format, err := Unmarshal(document, nil)
-	if format != XMLFormat || err == nil {
-		t.Errorf("nil target: format %s with error %v, want XML and an error", FormatNames[format], err)
+	if format != FormatXML || err == nil {
+		t.Errorf("nil target: format %s with error %v, want XML and an error", format.String(), err)
 	}
 }
 
@@ -172,7 +172,7 @@ func TestUnmarshalNamedByteElements(t *testing.T) {
 	want := []namedByte{1, 2, 3}
 
 	for _, format := range allFormats {
-		t.Run(FormatNames[format], func(t *testing.T) {
+		t.Run(format.String(), func(t *testing.T) {
 			var slice []namedByte
 			marshalThenUnmarshal(t, want, format, &slice)
 			if !reflect.DeepEqual(slice, want) {

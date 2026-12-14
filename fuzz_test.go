@@ -9,7 +9,7 @@ import (
 
 const fuzzMaxInputSize = 1 << 16
 
-var allFormats = []int{XMLFormat, BinaryFormat, OpenStepFormat, GNUStepFormat}
+var allFormats = []Format{FormatXML, FormatBinary, FormatOpenStep, FormatGNUstep}
 
 type fuzzRecord struct {
 	Name    string
@@ -46,7 +46,7 @@ func fuzzDecodeTargets() []any {
 	}
 }
 
-func addDocumentSeeds(f *testing.F, format int) {
+func addDocumentSeeds(f *testing.F, format Format) {
 	for _, td := range tests {
 		if doc, ok := td.Documents[format]; ok {
 			f.Add(doc)
@@ -64,7 +64,7 @@ func fuzzUnmarshal(t *testing.T, data []byte) {
 }
 
 func FuzzUnmarshalXML(f *testing.F) {
-	addDocumentSeeds(f, XMLFormat)
+	addDocumentSeeds(f, FormatXML)
 	for _, tc := range InvalidXMLPlists {
 		f.Add([]byte(tc.Data))
 	}
@@ -83,7 +83,7 @@ func FuzzUnmarshalXML(f *testing.F) {
 }
 
 func FuzzUnmarshalBinary(f *testing.F) {
-	addDocumentSeeds(f, BinaryFormat)
+	addDocumentSeeds(f, FormatBinary)
 	for _, doc := range InvalidBplists {
 		f.Add(doc)
 	}
@@ -94,7 +94,7 @@ func FuzzUnmarshalBinary(f *testing.F) {
 }
 
 func FuzzUnmarshalOpenStep(f *testing.F) {
-	addDocumentSeeds(f, OpenStepFormat)
+	addDocumentSeeds(f, FormatOpenStep)
 	for _, tc := range InvalidTextPlists {
 		f.Add([]byte(tc.Data))
 	}
@@ -102,7 +102,7 @@ func FuzzUnmarshalOpenStep(f *testing.F) {
 }
 
 func FuzzUnmarshalGNUstep(f *testing.F) {
-	addDocumentSeeds(f, GNUStepFormat)
+	addDocumentSeeds(f, FormatGNUstep)
 	f.Fuzz(fuzzUnmarshal)
 }
 

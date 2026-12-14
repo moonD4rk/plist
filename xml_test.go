@@ -55,7 +55,7 @@ func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }
 
 func TestXMLEncoderReturnsWriteError(t *testing.T) {
 	want := errors.New("disk full")
-	if err := NewEncoder(failingWriter{want}).Encode("short document"); !errors.Is(err, want) {
+	if err := NewEncoder(failingWriter{want}, FormatXML).Encode("short document"); !errors.Is(err, want) {
 		t.Errorf("Encode error = %v, want %v", err, want)
 	}
 }
@@ -65,7 +65,7 @@ func TestXMLEmptyData(t *testing.T) {
 		Empty []byte
 		Nil   []byte
 	}
-	data, err := Marshal(record{Empty: []byte{}}, XMLFormat)
+	data, err := Marshal(record{Empty: []byte{}}, FormatXML)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestXMLEmptyData(t *testing.T) {
 		t.Errorf("encoded %s\nwant    %s", data, want)
 	}
 
-	indented, err := MarshalIndent([][]byte{{}}, XMLFormat, "\t")
+	indented, err := MarshalIndent([][]byte{{}}, FormatXML, "\t")
 	if err != nil {
 		t.Fatal(err)
 	}

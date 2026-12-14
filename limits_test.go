@@ -285,7 +285,7 @@ func TestBplistSharedContainersWithinBudget(t *testing.T) {
 func TestBplistValueBudgetGrowsWithDocument(t *testing.T) {
 	const elements = minValueBudget + 1000
 
-	data, err := Marshal(make([]int, elements), BinaryFormat)
+	data, err := Marshal(make([]int, elements), FormatBinary)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestBplistValueBudgetGrowsWithDocument(t *testing.T) {
 		ASCII string
 		UTF16 string
 	}{make([]byte, elements), strings.Repeat("a", elements), strings.Repeat("é", elements)}
-	if data, err = Marshal(large, BinaryFormat); err != nil {
+	if data, err = Marshal(large, FormatBinary); err != nil {
 		t.Fatal(err)
 	}
 	back := large
@@ -323,7 +323,7 @@ func TestBplistSharedDataWithinBudget(t *testing.T) {
 	for i := range shared {
 		shared[i] = blob
 	}
-	data, err := Marshal(shared, BinaryFormat)
+	data, err := Marshal(shared, FormatBinary)
 	if err != nil {
 		t.Fatal(err)
 	}

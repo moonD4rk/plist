@@ -11,19 +11,39 @@ import (
 	"time"
 )
 
-// An Encoder writes a property list to an output stream.
+// An Encoder writes property lists to an output stream.
 type Encoder struct {
 	writer io.Writer
-	format int
+	format Format
 
 	indent string
 }
 
-// Encode writes the property list encoding of v to the stream.
+// NewEncoder returns an Encoder that writes property lists to w in the given format.
+// If format is not one of the four formats, Encode returns an error.
+func NewEncoder(w io.Writer, format Format) *Encoder {
+	return &Encoder{
+		writer: w,
+		format: format,
+	}
+}
+
+// SetIndent turns on pretty-printing for the XML and text formats; the binary format ignores it.
+// Each element begins on a new line and is preceded by one copy of indent for each level it is nested.
+// indent is written to the output as it is, so it should consist of white space only.
+func (e *Encoder) SetIndent(indent string) {
+	e.indent = indent
+}
+
+// Encode writes the property list encoding of v to the stream, following the rules of Marshal.
 //
 // Each call writes one complete document. Documents written to the same stream run together
 // and cannot be told apart when the stream is read back.
 func (e *Encoder) Encode(v any) (err error) {
+	if e.format < FormatXML || e.format > FormatGNUstep {
+		return fmt.Errorf("plist: invalid encoding format %d", e.format)
+	}
+
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(runtime.Error); ok {
@@ -43,53 +63,23 @@ func (e *Encoder) Encode(v any) (err error) {
 	}
 
 	switch e.format {
-	case XMLFormat:
+	case FormatXML:
 		newXMLWriter(e.writer, e.indent).writeDocument(root)
-	case BinaryFormat, AutomaticFormat:
+	case FormatBinary:
 		newBinaryWriter(e.writer).writeDocument(root)
-	case OpenStepFormat, GNUStepFormat:
-		newTextWriter(e.writer, e.format, e.indent).writeDocument(root)
 	default:
-		panic(fmt.Errorf("plist: invalid encoding format %d", e.format))
+		newTextWriter(e.writer, e.format, e.indent).writeDocument(root)
 	}
 	return err
 }
 
-// Indent turns on pretty-printing for the XML and text property list formats. The binary format ignores it.
-// Each element begins on a new line and is preceded by one copy of indent for each level it is nested.
-// indent is written to the output as it is, so it should consist of white space only.
-func (e *Encoder) Indent(indent string) {
-	e.indent = indent
-}
-
-// NewEncoder returns an Encoder that writes an XML property list to w.
-func NewEncoder(w io.Writer) *Encoder {
-	return NewEncoderForFormat(w, XMLFormat)
-}
-
-// NewEncoderForFormat returns an Encoder that writes a property list to w in the specified format.
-// Pass AutomaticFormat to allow the library to choose the best encoding (currently BinaryFormat).
-func NewEncoderForFormat(w io.Writer, format int) *Encoder {
-	return &Encoder{
-		writer: w,
-		format: format,
-	}
-}
-
-// NewBinaryEncoder returns an Encoder that writes a binary property list to w.
-func NewBinaryEncoder(w io.Writer) *Encoder {
-	return NewEncoderForFormat(w, BinaryFormat)
-}
-
-// Marshal returns the property list encoding of v in the specified format.
-//
-// Pass AutomaticFormat to allow the library to choose the best encoding (currently BinaryFormat).
+// Marshal returns the property list encoding of v in the given format, which must be one of the four formats.
 //
 // Marshal traverses the value v recursively.
 // The property list formats bear no representation for nil values: a nil pointer, a nil interface value and
 // a nil result of MarshalPlist are an error as the root value and are left out anywhere else.
 // A struct field or map entry holding one is not written, and an array element is skipped.
-// (The OpenStep and GNUStep formats write an empty array element in its place, which this package skips when decoding.)
+// (The OpenStep and GNUstep formats write an empty array element in its place, which this package skips when decoding.)
 //
 // Strings, integers of varying size, floats and booleans are encoded as the property list type of the same kind.
 // The OpenStep format has only strings and stores them all as such.
@@ -132,16 +122,16 @@ func NewBinaryEncoder(w io.Writer) *Encoder {
 // interface type that has methods. Any attempt to do so causes Marshal to return an error.
 //
 // Marshal does not detect cyclic data structures. Encoding one recurses until the program runs out of stack.
-func Marshal(v any, format int) ([]byte, error) {
+func Marshal(v any, format Format) ([]byte, error) {
 	return MarshalIndent(v, format, "")
 }
 
 // MarshalIndent works like Marshal, but each property list element
-// begins on a new line and is preceded by one copy of indent for each level it is nested, as described for Encoder.Indent.
-func MarshalIndent(v any, format int, indent string) ([]byte, error) {
+// begins on a new line and is preceded by one copy of indent for each level it is nested, as described for Encoder.SetIndent.
+func MarshalIndent(v any, format Format, indent string) ([]byte, error) {
 	buf := &bytes.Buffer{}
-	enc := NewEncoderForFormat(buf, format)
-	enc.Indent(indent)
+	enc := NewEncoder(buf, format)
+	enc.SetIndent(indent)
 	if err := enc.Encode(v); err != nil {
 		return nil, err
 	}

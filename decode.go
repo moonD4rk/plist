@@ -15,9 +15,9 @@ import (
 
 // A Decoder reads a property list from an input stream.
 type Decoder struct {
-	// Format is the format of the property list that Decode parsed most recently, or InvalidFormat
+	// Format is the format of the property list that Decode parsed most recently, or zero
 	// before the first one. A Decode that fails to parse its input leaves Format unchanged.
-	Format int
+	Format Format
 
 	reader        io.ReadSeeker
 	coerceStrings bool
@@ -58,14 +58,14 @@ func (d *Decoder) Decode(v any) (err error) {
 
 	var root cfValue
 	switch first {
-	case BinaryFormat:
+	case FormatBinary:
 		root, err = newBinaryParser(d.reader).parseDocument()
 		if err != nil {
 			// Had a bplist header, but still got an error: we have to die here.
 			return err
 		}
-		d.Format = BinaryFormat
-	case XMLFormat:
+		d.Format = FormatBinary
+	case FormatXML:
 		root, err = newXMLParser(d.reader).parseDocument()
 		if _, ok := err.(notXMLError); ok {
 			// Rewind: the XML parser might have exhausted the file.
@@ -74,7 +74,7 @@ func (d *Decoder) Decode(v any) (err error) {
 			}
 			root, err = d.parseTextDocument()
 		} else if err == nil {
-			d.Format = XMLFormat
+			d.Format = FormatXML
 		}
 		if err != nil {
 			return err
@@ -97,7 +97,7 @@ func (d *Decoder) parseTextDocument() (cfValue, error) {
 		return nil, err
 	}
 	d.Format = p.format
-	if d.Format == OpenStepFormat {
+	if d.Format == FormatOpenStep {
 		// OpenStep property lists can only store strings, so numbers, booleans and dates are parsed out of them.
 		d.coerceStrings = true
 	}
@@ -107,15 +107,15 @@ func (d *Decoder) parseTextDocument() (cfValue, error) {
 var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
 // XML is tried only for documents that start with '<': a text plist may hold XML tags inside its strings.
-func firstParser(r io.Reader) (int, error) {
+func firstParser(r io.Reader) (Format, error) {
 	br := bufio.NewReaderSize(r, 512)
 
 	magic, err := br.Peek(len(binaryMagic))
 	if err != nil && !errors.Is(err, io.EOF) {
-		return InvalidFormat, err
+		return 0, err
 	}
 	if bytes.Equal(magic, binaryMagic) {
-		return BinaryFormat, nil
+		return FormatBinary, nil
 	}
 
 	if bom, _ := br.Peek(len(utf8BOM)); bytes.Equal(bom, utf8BOM) {
@@ -125,14 +125,14 @@ func firstParser(r io.Reader) (int, error) {
 		c, err := br.ReadByte()
 		switch {
 		case errors.Is(err, io.EOF):
-			return OpenStepFormat, nil
+			return FormatOpenStep, nil
 		case err != nil:
-			return InvalidFormat, err
+			return 0, err
 		case c == ' ' || c == '\t' || c == '\r' || c == '\n':
 		case c == '<':
-			return XMLFormat, nil
+			return FormatXML, nil
 		default:
-			return OpenStepFormat, nil
+			return FormatOpenStep, nil
 		}
 	}
 }
@@ -140,7 +140,7 @@ func firstParser(r io.Reader) (int, error) {
 // NewDecoder returns a Decoder that reads a property list from r.
 // The stream must be seekable because detecting the format can take more than one pass over it.
 func NewDecoder(r io.ReadSeeker) *Decoder {
-	return &Decoder{Format: InvalidFormat, reader: r, coerceStrings: false}
+	return &Decoder{reader: r}
 }
 
 // Unmarshal parses a property list document and stores the result in the value pointed to by v.
@@ -190,7 +190,7 @@ func NewDecoder(r io.ReadSeeker) *Decoder {
 // receives as a time.) Integers must be decimal, and booleans are read by strconv.ParseBool.
 //
 // Unmarshal recognizes a binary property list by its magic number. It reads a document as XML if the
-// first character after an optional byte order mark and white space is '<', and as OpenStep or GNUStep
+// first character after an optional byte order mark and white space is '<', and as OpenStep or GNUstep
 // text otherwise, or if the first XML element is not one a property list has.
 //
 // Unmarshal limits the work a document can ask for. Containers nested deeper than about 128 levels are
@@ -199,7 +199,7 @@ func NewDecoder(r io.ReadSeeker) *Decoder {
 // budget, which happens only when objects overlap, or if it expands to more values than the budget
 // once every reference to a shared object is followed. A binary property list that shares no
 // containers stays within the budget whatever its size.
-func Unmarshal(data []byte, v any) (format int, err error) {
+func Unmarshal(data []byte, v any) (format Format, err error) {
 	r := bytes.NewReader(data)
 	dec := NewDecoder(r)
 	err = dec.Decode(v)

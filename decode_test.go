@@ -103,12 +103,12 @@ func TestDecode(t *testing.T) {
 			}
 			expVal = expReflect.Interface()
 
-			results := make(map[int]any)
+			results := make(map[Format]any)
 			for fmt, doc := range test.Documents {
 				if test.SkipDecode[fmt] {
 					return
 				}
-				t.Run(FormatNames[fmt], func(t *testing.T) {
+				t.Run(fmt.String(), func(t *testing.T) {
 					val := reflect.New(expReflect.Type()).Interface()
 					_, err := Unmarshal(doc, val)
 					if err != nil {
@@ -131,11 +131,11 @@ func TestDecode(t *testing.T) {
 				})
 			}
 
-			if results[BinaryFormat] != nil && results[XMLFormat] != nil {
-				if !reflect.DeepEqual(results[BinaryFormat], results[XMLFormat]) {
+			if results[FormatBinary] != nil && results[FormatXML] != nil {
+				if !reflect.DeepEqual(results[FormatBinary], results[FormatXML]) {
 					t.Log("Binary and XML decoding yielded different values.")
-					t.Log("Binary:", results[BinaryFormat])
-					t.Log("XML   :", results[XMLFormat])
+					t.Log("Binary:", results[FormatBinary])
+					t.Log("XML   :", results[FormatXML])
 					t.Fail()
 				}
 			}
@@ -156,23 +156,23 @@ func TestInterfaceDecode(t *testing.T) {
 
 func TestFormatDetection(t *testing.T) {
 	type formatTest struct {
-		expectedFormat int
+		expectedFormat Format
 		data           []byte
 	}
 	plists := []formatTest{
-		{BinaryFormat, []byte{98, 112, 108, 105, 115, 116, 48, 48, 85, 72, 101, 108, 108, 111, 8, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14}},
-		{XMLFormat, []byte(`<string>&lt;*I3&gt;</string>`)},
-		{InvalidFormat, []byte(`bplist00`)}, // Looks like a binary property list, and bplist does not have fallbacks(!)
-		{OpenStepFormat, []byte(`(1,2,3,4,5)`)},
-		{OpenStepFormat, []byte(`<abab>`)},
-		{GNUStepFormat, []byte(`(1,2,<*I3>)`)},
-		{InvalidFormat, []byte{0x00}}, // This isn't a valid property list of any sort.
+		{FormatBinary, []byte{98, 112, 108, 105, 115, 116, 48, 48, 85, 72, 101, 108, 108, 111, 8, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14}},
+		{FormatXML, []byte(`<string>&lt;*I3&gt;</string>`)},
+		{0, []byte(`bplist00`)}, // Looks like a binary property list, and bplist does not have fallbacks(!)
+		{FormatOpenStep, []byte(`(1,2,3,4,5)`)},
+		{FormatOpenStep, []byte(`<abab>`)},
+		{FormatGNUstep, []byte(`(1,2,<*I3>)`)},
+		{0, []byte{0x00}}, // This isn't a valid property list of any sort.
 	}
 
 	for i, fmttest := range plists {
 		fmt, err := Unmarshal(fmttest.data, nil)
 		if fmt != fmttest.expectedFormat {
-			t.Errorf("plist %d: Wanted %s, received %s.", i, FormatNames[fmttest.expectedFormat], FormatNames[fmt])
+			t.Errorf("plist %d: Wanted %s, received %s.", i, fmttest.expectedFormat.String(), fmt.String())
 		}
 		if err != nil {
 			t.Logf("plist %d: Error: %v", i, err)
@@ -250,7 +250,7 @@ func (r *chunkedReader) Seek(offset int64, _ int) (int64, error) {
 // A valid binary plist delivered through a reader that returns few bytes per
 // Read must still be detected as Binary, not misrouted to the text parser.
 func TestShortReadFormatDetection(t *testing.T) {
-	bin, err := Marshal(map[string]any{"hello": "world"}, BinaryFormat)
+	bin, err := Marshal(map[string]any{"hello": "world"}, FormatBinary)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,8 +260,8 @@ func TestShortReadFormatDetection(t *testing.T) {
 		if err := dec.Decode(&out); err != nil {
 			t.Fatalf("chunk=%d: decode failed: %v", chunk, err)
 		}
-		if dec.Format != BinaryFormat {
-			t.Fatalf("chunk=%d: format=%d, want BinaryFormat(%d)", chunk, dec.Format, BinaryFormat)
+		if dec.Format != FormatBinary {
+			t.Fatalf("chunk=%d: format=%v, want %v", chunk, dec.Format, FormatBinary)
 		}
 		if out["hello"] != "world" {
 			t.Fatalf("chunk=%d: got %v, want map[hello:world]", chunk, out)
@@ -287,8 +287,8 @@ func TestTextDocumentHoldingXMLTags(t *testing.T) {
 			t.Errorf("%s: %v", tc.document, err)
 			continue
 		}
-		if format != OpenStepFormat || !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("%s decoded as %s %q, want OpenStep %q", tc.document, FormatNames[format], got, tc.want)
+		if format != FormatOpenStep || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s decoded as %s %q, want OpenStep %q", tc.document, format.String(), got, tc.want)
 		}
 	}
 }
@@ -299,8 +299,8 @@ func TestXMLDocumentStart(t *testing.T) {
 	for _, prefix := range []string{"", " \t\r\n", "\xEF\xBB\xBF", "\xEF\xBB\xBF\n", xmlPreamble, "\xEF\xBB\xBF" + xmlPreamble, "<!-- c -->"} {
 		var got string
 		format, err := Unmarshal([]byte(prefix+document), &got)
-		if err != nil || format != XMLFormat || got != "x" {
-			t.Errorf("prefix %q: decoded %s %q with error %v, want XML \"x\"", prefix, FormatNames[format], got, err)
+		if err != nil || format != FormatXML || got != "x" {
+			t.Errorf("prefix %q: decoded %s %q with error %v, want XML \"x\"", prefix, format.String(), got, err)
 		}
 	}
 
@@ -380,7 +380,7 @@ func TestDecodeStartsAtBeginningOfStream(t *testing.T) {
 	want := map[string]int{"answer": 42}
 
 	for _, format := range allFormats {
-		t.Run(FormatNames[format], func(t *testing.T) {
+		t.Run(format.String(), func(t *testing.T) {
 			data, err := Marshal(want, format)
 			if err != nil {
 				t.Fatal(err)
@@ -397,7 +397,7 @@ func TestDecodeStartsAtBeginningOfStream(t *testing.T) {
 					t.Fatalf("Decode %d: %v", attempt, err)
 				}
 				if dec.Format != format || !reflect.DeepEqual(got, want) {
-					t.Fatalf("Decode %d: decoded %s %v, want %s %v", attempt, FormatNames[dec.Format], got, FormatNames[format], want)
+					t.Fatalf("Decode %d: decoded %s %v, want %s %v", attempt, dec.Format.String(), got, format.String(), want)
 				}
 			}
 		})
