@@ -104,12 +104,20 @@ func requireWhiteSpace(text []byte) {
 	}
 }
 
-func (p *xmlParser) text(element *xml.StartElement) string {
-	var text xml.CharData
-	if err := p.decoder.DecodeElement(&text, element); err != nil {
-		panic(err)
+// text returns the content of the element that was just opened, up to its end tag. Like CoreFoundation,
+// it takes text and CDATA sections only: a comment, a processing instruction or a child element is an error.
+func (p *xmlParser) text(element string) string {
+	var text string
+	for {
+		switch token := p.nextToken().(type) {
+		case xml.CharData:
+			text += string(token)
+		case xml.EndElement:
+			return text
+		default:
+			panic(fmt.Errorf("unexpected markup in <%s>", element))
+		}
 	}
-	return string(text)
 }
 
 func (p *xmlParser) parseElement(element xml.StartElement) cfValue {
@@ -124,20 +132,20 @@ func (p *xmlParser) parseElement(element xml.StartElement) cfValue {
 	case xmlPlistTag:
 		return p.parsePlist()
 	case xmlStringTag:
-		return cfString(p.text(&element))
+		return cfString(p.text(element.Name.Local))
 	case xmlIntegerTag:
-		return parseXMLInteger(p.text(&element))
+		return parseXMLInteger(p.text(element.Name.Local))
 	case xmlRealTag:
-		return &cfReal{value: must(strconv.ParseFloat(p.text(&element), 64))}
+		return &cfReal{value: must(strconv.ParseFloat(p.text(element.Name.Local), 64))}
 	case xmlTrueTag, xmlFalseTag:
-		if err := p.decoder.Skip(); err != nil {
-			panic(err)
+		if p.text(element.Name.Local) != "" {
+			panic(fmt.Errorf("non-empty <%s>", element.Name.Local))
 		}
 		return cfBool(element.Name.Local == xmlTrueTag)
 	case xmlDateTag:
-		return cfDate(must(time.ParseInLocation(time.RFC3339, p.text(&element), time.UTC)))
+		return cfDate(must(time.ParseInLocation(time.RFC3339, p.text(element.Name.Local), time.UTC)))
 	case xmlDataTag:
-		return cfData(must(base64.StdEncoding.DecodeString(base64Whitespace.Replace(p.text(&element)))))
+		return cfData(must(base64.StdEncoding.DecodeString(base64Whitespace.Replace(p.text(element.Name.Local)))))
 	case xmlDictTag:
 		return p.parseDict()
 	case xmlArrayTag:
@@ -216,10 +224,7 @@ func (p *xmlParser) parseDict() cfValue {
 				if key != nil {
 					panic(errors.New("missing value in dictionary"))
 				}
-				var k string
-				if err := p.decoder.DecodeElement(&k, &token); err != nil {
-					panic(err)
-				}
+				k := p.text(xmlKeyTag)
 				key = &k
 				continue
 			}

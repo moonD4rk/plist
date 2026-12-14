@@ -3,6 +3,7 @@ package plist
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
 )
 
@@ -46,6 +47,19 @@ var InvalidXMLPlists = []struct {
 	{"text after a key", "<plist><dict><key>a</key>x<true/></dict></plist>"},
 	{"no-break space between elements", "<plist>\u00a0<true/></plist>"},
 	{"directive in the root element", "<plist><!DOCTYPE x><true/></plist>"},
+	{"comment in a string", "<plist><string>a<!--c-->b</string></plist>"},
+	{"element in a string", "<plist><string>a<b>c</b>d</string></plist>"},
+	{"processing instruction in a string", "<plist><string>a<?pi x?>b</string></plist>"},
+	{"comment in an integer", "<plist><integer>1<!--c-->2</integer></plist>"},
+	{"comment in a real", "<plist><real>1<!--c-->2</real></plist>"},
+	{"comment in data", "<plist><data>AA<!--c-->EC</data></plist>"},
+	{"comment in a date", "<plist><date>2020-01-02T03:04:05Z<!--c--></date></plist>"},
+	{"comment in a key", "<plist><dict><key>a<!--c-->b</key><true/></dict></plist>"},
+	{"element in a key", "<plist><dict><key>a<b/></key><true/></dict></plist>"},
+	{"text in true", "<plist><true>x</true></plist>"},
+	{"white space in true", "<plist><true> </true></plist>"},
+	{"comment in true", "<plist><true><!--c--></true></plist>"},
+	{"text in false", "<plist><false>0</false></plist>"},
 }
 
 func TestVariousIllegalXMLPlists(t *testing.T) {
@@ -123,6 +137,22 @@ func TestXMLBetweenElements(t *testing.T) {
 		var got []bool
 		if err := Unmarshal([]byte(document), &got); err != nil || len(got) != 1 || !got[0] {
 			t.Errorf("Unmarshal(%q) = %v with error %v, want [true]", document, got, err)
+		}
+	}
+}
+
+func TestXMLScalarContent(t *testing.T) {
+	documents := map[string]any{
+		"<plist><string>a<![CDATA[<x>]]>b&amp;&#65;</string></plist>":              "a<x>b&A",
+		"<plist><string><![CDATA[a]]><![CDATA[b]]></string></plist>":               "ab",
+		"<plist><true></true></plist>":                                             true,
+		"<plist><false></false></plist>":                                           false,
+		"<plist><dict><key>a<![CDATA[&]]>b</key><string>v</string></dict></plist>": map[string]any{"a&b": "v"},
+	}
+	for document, want := range documents {
+		var got any
+		if err := Unmarshal([]byte(document), &got); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("Unmarshal(%q) = %#v with error %v, want %#v", document, got, err, want)
 		}
 	}
 }
