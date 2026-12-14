@@ -750,6 +750,62 @@ func TestEmbeddedStructWithKey(t *testing.T) {
 	}
 }
 
+type rawText string
+
+func (r rawText) MarshalText() ([]byte, error) { return []byte(r), nil }
+
+func TestMarshalInvalidUTF8(t *testing.T) {
+	const invalid = "a\xffb"
+	values := map[string]any{
+		"string":              invalid,
+		"truncated rune":      "a\xe4\xb8",
+		"encoded surrogate":   "\xed\xa0\x80",
+		"string in a slice":   []string{"ok", invalid},
+		"map value":           map[string]string{"k": invalid},
+		"map key":             map[string]int{invalid: 1},
+		"struct field":        struct{ S string }{invalid},
+		"MarshalText result":  rawText(invalid),
+		"MarshalPlist result": valueMarshaler{invalid},
+	}
+	for name, value := range values {
+		for _, format := range allFormats {
+			if data, err := Marshal(value, format); !errors.Is(err, errInvalidUTF8) {
+				t.Errorf("%s in %s: Marshal = %q with error %v, want %v", name, format, data, err, errInvalidUTF8)
+			}
+		}
+	}
+}
+
+func TestMarshalCharactersXMLCannotHold(t *testing.T) {
+	for _, text := range []string{"\x00", "a\x01b", "\x08", "\x0b", "\x0c", "\x1f", "\ufffe", "x\uffff"} {
+		for name, value := range map[string]any{"value": text, "key": map[string]int{text: 1}, "MarshalText": rawText(text)} {
+			if data, err := Marshal(value, FormatXML); err == nil || !strings.Contains(err.Error(), "in an XML property list") {
+				t.Errorf("%q as a %s: Marshal = %q with error %v, want an error", text, name, data, err)
+			}
+		}
+		for _, format := range []Format{FormatBinary, FormatOpenStep, FormatGNUstep} {
+			var got []string
+			marshalThenUnmarshal(t, []string{text}, format, &got)
+			if len(got) != 1 || got[0] != text {
+				t.Errorf("%q in %s: came back as %q", text, format, got)
+			}
+			var root string
+			marshalThenUnmarshal(t, text, format, &root)
+			if root != text {
+				t.Errorf("%q as the root in %s: came back as %q", text, format, root)
+			}
+		}
+	}
+
+	for _, text := range []string{"\t\n\r", "\r\n", "\x7f", "\u0085", "\ufffd", "\ud7ff\ue000", "\U0001F600", "\U0010FFFF"} {
+		var got string
+		marshalThenUnmarshal(t, text, FormatXML, &got)
+		if got != text {
+			t.Errorf("%q in XML: came back as %q", text, got)
+		}
+	}
+}
+
 func TestTextWritesNULAsAnEscape(t *testing.T) {
 	for _, format := range []Format{FormatOpenStep, FormatGNUstep} {
 		data, err := Marshal([]string{"\x00", "a\x007", "\x00\x00"}, format)

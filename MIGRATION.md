@@ -201,6 +201,11 @@ A nil value is a nil pointer, a nil interface value or a nil result of `MarshalP
 
 A binary date is a 64-bit float of seconds since 2001. v2 converts the whole seconds exactly and rounds only the fraction. v1 rounded the nanoseconds since 1970 first, so a date after the year 2116 could be written a microsecond early, `23:47:01` coming back as `23:47:00.999999046`. The bytes written for a date with a fraction of a second can differ from v1's in the last bit.
 
+### Strings that cannot be written
+
+- A string or a dictionary key that is not valid UTF-8 is the error `plist: cannot encode a string that is not valid UTF-8`, in every format. v1 wrote U+FFFD for each invalid byte, so the string did not come back as it was, and two keys could become one.
+- In XML, a string or a key with a character that XML cannot represent is an error, `plist: cannot encode the character U+0001 in an XML property list`: U+FFFE, U+FFFF, and the control characters below U+0020 other than tab, line feed and carriage return. v1 wrote U+FFFD in its place. `plutil` refuses to write such a string as XML too. The other three formats write these characters and read them back.
+
 ### OpenStep and GNUstep strings
 
 - U+0000 is written as the escape `\000`. v1 wrote the byte itself, and a document that starts with a quote and that byte is taken for UTF-16 by v1, v2 and `plutil` alike.

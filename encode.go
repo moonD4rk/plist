@@ -9,6 +9,7 @@ import (
 	"math"
 	"reflect"
 	"time"
+	"unicode/utf8"
 )
 
 // An Encoder writes property lists to an output stream.
@@ -79,7 +80,9 @@ func (e *Encoder) Encode(v any) (err error) {
 // Strings bearing non-ASCII runes will be encoded differently depending upon the property list format:
 // UTF-8 for XML property lists and UTF-16 for binary property lists. OpenStep and GNUstep write them as
 // \U escapes of UTF-16 code units, two for a rune above U+FFFF.
-// The XML format replaces characters that XML cannot represent with U+FFFD.
+// A string or a key that is not valid UTF-8 is an error, and so is one with a character that XML cannot
+// represent when the format is XML: U+FFFE, U+FFFF, and the control characters below U+0020 other than
+// tab, line feed and carriage return.
 //
 // time.Time values are encoded as dates and UID values as UIDs. A UID above math.MaxUint32 is an error. A struct that embeds a time.Time is not a
 // time.Time: it is encoded as the string its promoted MarshalText method returns, and a date cannot be
@@ -187,7 +190,34 @@ func (e *Encoder) marshalTextMarshaler(tm encoding.TextMarshaler) cfValue {
 	if err != nil {
 		panic(plistError{err})
 	}
+	return e.text(string(s))
+}
+
+// text returns s as a string value, and fails for a string that would not be read back as it is.
+func (e *Encoder) text(s string) cfString {
+	e.checkText(s)
 	return cfString(s)
+}
+
+func (e *Encoder) checkText(s string) {
+	for i := 0; i < len(s); {
+		r, size := rune(s[i]), 1
+		if r >= utf8.RuneSelf {
+			r, size = utf8.DecodeRuneInString(s[i:])
+			if r == utf8.RuneError && size == 1 {
+				panic(plistError{errInvalidUTF8})
+			}
+		}
+		if e.format == FormatXML && !isXMLChar(r) {
+			panic(plistError{fmt.Errorf("plist: cannot encode the character U+%04X in an XML property list", r)})
+		}
+		i += size
+	}
+}
+
+// isXMLChar reports whether XML 1.0 lets r stand in a document, even as a character reference.
+func isXMLChar(r rune) bool {
+	return r >= 0x20 && r != 0xFFFE && r != 0xFFFF || r == '\t' || r == '\n' || r == '\r'
 }
 
 // marshalStruct marshals a reflected struct value to a plist dictionary
@@ -207,6 +237,7 @@ func (e *Encoder) marshalStruct(typ reflect.Type, val reflect.Value) cfValue {
 		if encoded == nil {
 			continue
 		}
+		e.checkText(f.name)
 		dict.keys = append(dict.keys, f.name)
 		dict.values = append(dict.values, encoded)
 	}
@@ -285,7 +316,7 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 
 	switch val.Kind() {
 	case reflect.String:
-		return cfString(val.String())
+		return e.text(val.String())
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		return &cfInteger{signed: true, value: uint64(val.Int())}
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
@@ -333,6 +364,7 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 			if elem == nil {
 				panic(plistError{fmt.Errorf("%w for key %q", errNilMapValue, keyv.String())})
 			}
+			e.checkText(keyv.String())
 			dict.keys = append(dict.keys, keyv.String())
 			dict.values = append(dict.values, elem)
 		}

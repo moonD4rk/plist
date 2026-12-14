@@ -17,6 +17,7 @@ var (
 	errNilArrayElement = errors.New("plist: cannot encode a nil array element")
 	errNilMapValue     = errors.New("plist: cannot encode a nil map value")
 	errValueCycle      = errors.New("plist: cannot encode a value that leads back to itself")
+	errInvalidUTF8     = errors.New("plist: cannot encode a string that is not valid UTF-8")
 )
 
 // A SyntaxError reports a document that is not a well-formed property list.
