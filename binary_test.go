@@ -422,3 +422,50 @@ func TestBplistMalformedObjects(t *testing.T) {
 		}
 	}
 }
+
+func dateBplist(seconds float64) []byte {
+	object := make([]byte, 9)
+	object[0] = markerDate | 3
+	binary.BigEndian.PutUint64(object[1:], math.Float64bits(seconds))
+	return singleObjectBplist(object...)
+}
+
+func TestBplistDateRange(t *testing.T) {
+	for _, seconds := range []float64{math.NaN(), math.Inf(1), math.Inf(-1), 1e300, -1e300, math.MaxFloat64, 1 << 63, -(1 << 63), math.Nextafter(1<<62, math.Inf(1))} {
+		var got any
+		err := Unmarshal(dateBplist(seconds), &got)
+		var syntaxErr *SyntaxError
+		if !errors.As(err, &syntaxErr) || syntaxErr.Format != FormatBinary {
+			t.Errorf("date %v: decoded %v with error %v, want a binary syntax error", seconds, got, err)
+		}
+	}
+
+	dates := map[float64]time.Time{
+		0:            time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC),
+		-63114076800: time.Date(0, 12, 30, 0, 0, 0, 0, time.UTC),
+		63113904000:  time.Date(4001, 1, 1, 0, 0, 0, 0, time.UTC),
+		0.5:          time.Date(2001, 1, 1, 0, 0, 0, 500000000, time.UTC),
+		-0.5:         time.Date(2000, 12, 31, 23, 59, 59, 500000000, time.UTC),
+		1 << 62:      time.Unix(1<<62+appleEpochOffset, 0),
+		-(1 << 62):   time.Unix(-(1<<62)+appleEpochOffset, 0),
+	}
+	for seconds, want := range dates {
+		var got time.Time
+		if err := Unmarshal(dateBplist(seconds), &got); err != nil || !got.Equal(want) {
+			t.Errorf("date %v: decoded %v with error %v, want %v", seconds, got, err, want)
+		}
+	}
+}
+
+func TestBplistDateKeepsItsFraction(t *testing.T) {
+	// A float64 this size has steps of 2^-23 seconds, which adding the 1970 epoch as a float would round away.
+	const step = 1.0 / (1 << 23)
+	for _, steps := range []float64{1, 3, 1000001, 8388607} {
+		seconds := 700000000 + steps*step
+		want := time.Unix(700000000+appleEpochOffset, int64(math.Round(steps*step*1e9)))
+		var got time.Time
+		if err := Unmarshal(dateBplist(seconds), &got); err != nil || !got.Equal(want) {
+			t.Errorf("date %v: decoded %v with error %v, want %v", seconds, got.UTC(), err, want.UTC())
+		}
+	}
+}

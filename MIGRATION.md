@@ -149,7 +149,10 @@ These documents are now a `*SyntaxError`:
 - a version other than `bplist00` and `bplist01`. v1 computed the version in 8 bits and took headers such as `bplist1&` for version 0;
 - an object that starts inside the 8-byte header, which v1 read as a string made of the header's bytes;
 - an integer, real, date or UID whose bytes run past the objects into the offset table or the trailer;
-- a date whose marker byte is not `0x33`, and an array, dictionary, string or data whose extended count is not an integer object.
+- a date whose marker byte is not `0x33`, and an array, dictionary, string or data whose extended count is not an integer object;
+- a date that is not a number, is infinite, or lies more than 2^62 seconds from 2001. v1 returned a date that depended on the processor: 1970 on arm64 and a year 290 million years away on amd64.
+
+The fraction of a second of a binary date is now read exactly as stored. v1 added the seconds between 1970 and 2001 to it first, in floating point, which could move the result by up to 119 nanoseconds.
 
 ### UIDs
 

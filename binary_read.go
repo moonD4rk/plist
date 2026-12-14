@@ -35,8 +35,17 @@ const (
 	// Dates count seconds from 2001-01-01T00:00:00Z.
 	appleEpochOffset = 978307200
 
+	// A time.Time holds dates this far from 2001, about 146 billion years, with room to spare.
+	maxDateSeconds = 1 << 62
+
 	signedHighBits = 0xFFFFFFFFFFFFFFFF
 )
+
+// Splitting the seconds before the epochs are added keeps the fraction as exact as the float64 had it.
+func dateFromSeconds(seconds float64) time.Time {
+	whole, fraction := math.Modf(seconds)
+	return time.Unix(int64(whole)+appleEpochOffset, int64(math.Round(fraction*float64(time.Second)))).In(time.UTC)
+}
 
 var binaryMagic = []byte("bplist")
 
@@ -306,9 +315,12 @@ func (p *binaryParser) readScalar(off uint64) cfValue {
 			panic(fmt.Errorf("illegal date marker 0x%02x at offset 0x%x", marker, off))
 		}
 		p.checkObject(off+1, 8)
-		seconds := math.Float64frombits(binary.BigEndian.Uint64(p.buffer[off+1:])) + appleEpochOffset
-		sec, frac := math.Modf(seconds)
-		return cfDate(time.Unix(int64(sec), int64(frac*float64(time.Second))).In(time.UTC))
+		seconds := math.Float64frombits(binary.BigEndian.Uint64(p.buffer[off+1:]))
+		// Written this way round, the test fails for NaN as well.
+		if !(math.Abs(seconds) <= maxDateSeconds) {
+			panic(fmt.Errorf("date %v at offset 0x%x is out of range", seconds, off))
+		}
+		return cfDate(dateFromSeconds(seconds))
 	case markerData:
 		return cfData(p.readData(off))
 	case markerASCII:
