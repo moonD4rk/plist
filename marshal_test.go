@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -172,6 +173,32 @@ func TestMarshalNilArrayElement(t *testing.T) {
 	}
 }
 
+func TestMarshalNilMapValue(t *testing.T) {
+	values := map[string]any{
+		"nil interface":  map[string]any{"a": 1, "b": nil},
+		"nil pointer":    map[string]*string{"b": nil},
+		"nil marshaler":  map[string]any{"b": nilMarshaler{}},
+		"typed nil":      map[string]any{"b": (*Cat)(nil)},
+		"nil in a field": struct{ M map[string]any }{map[string]any{"b": nil}},
+	}
+	for name, value := range values {
+		for _, format := range allFormats {
+			t.Run(name+"/"+format.String(), func(t *testing.T) {
+				data, err := Marshal(value, format)
+				if !errors.Is(err, errNilMapValue) || !strings.Contains(err.Error(), `key "b"`) {
+					t.Errorf("encoded %q with error %v, want %v for key b", data, err, errNilMapValue)
+				}
+			})
+		}
+	}
+
+	for _, format := range allFormats {
+		if _, err := Marshal(map[string][]string{"a": nil}, format); err != nil {
+			t.Errorf("nil slice in %s: %v, want an empty array", format, err)
+		}
+	}
+}
+
 func TestMarshalNilStructField(t *testing.T) {
 	type record struct {
 		Name      string
@@ -200,9 +227,15 @@ func TestMarshalNilStructField(t *testing.T) {
 
 func TestMarshalNilPointerToValueReceiver(t *testing.T) {
 	values := map[string]any{
-		"time":          map[string]*time.Time{"a": nil},
-		"Marshaler":     map[string]*valueMarshaler{"a": nil},
-		"TextMarshaler": map[string]*valueTextMarshaler{"a": nil},
+		"time": struct {
+			T *time.Time
+		}{},
+		"Marshaler": struct {
+			M *valueMarshaler
+		}{},
+		"TextMarshaler": struct {
+			T *valueTextMarshaler
+		}{},
 		"pointer in any": struct {
 			A any
 		}{(*valueMarshaler)(nil)},
@@ -232,6 +265,19 @@ func TestMarshalNilPointerToValueReceiver(t *testing.T) {
 		for _, format := range allFormats {
 			if _, err := Marshal(value, format); !errors.Is(err, errNilArrayElement) {
 				t.Errorf("%s in %s: error %v, want %v", name, format, err, errNilArrayElement)
+			}
+		}
+	}
+
+	maps := map[string]any{
+		"time map":      map[string]*time.Time{"a": nil},
+		"Marshaler map": map[string]*valueMarshaler{"a": nil},
+		"text map":      map[string]*valueTextMarshaler{"a": nil},
+	}
+	for name, value := range maps {
+		for _, format := range allFormats {
+			if _, err := Marshal(value, format); !errors.Is(err, errNilMapValue) {
+				t.Errorf("%s in %s: error %v, want %v", name, format, err, errNilMapValue)
 			}
 		}
 	}

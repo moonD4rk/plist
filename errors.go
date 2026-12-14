@@ -13,7 +13,10 @@ func (u *unsupportedTypeError) Error() string {
 	return "plist: can't marshal value of type " + u.typ.String()
 }
 
-var errNilArrayElement = errors.New("plist: cannot encode a nil array element")
+var (
+	errNilArrayElement = errors.New("plist: cannot encode a nil array element")
+	errNilMapValue     = errors.New("plist: cannot encode a nil map value")
+)
 
 // A SyntaxError reports a document that is not a well-formed property list.
 type SyntaxError struct {
