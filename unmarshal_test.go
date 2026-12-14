@@ -1,6 +1,8 @@
 package plist
 
 import (
+	"errors"
+	"math"
 	"reflect"
 	"sync"
 	"testing"
@@ -105,7 +107,11 @@ func TestUnmarshalInvalidTarget(t *testing.T) {
 	}{
 		{`{Name=n;}`, nil, "plist: cannot decode into nil"},
 		{`{Name=n;}`, record{}, "plist: cannot decode into non-pointer plist.record"},
-		{`{Name=n;}`, nilMap, "plist: cannot decode into nil map[string]string"},
+		{`{Name=n;}`, nilMap, "plist: cannot decode into non-pointer map[string]string"},
+		{`{Name=n;}`, map[string]string{}, "plist: cannot decode into non-pointer map[string]string"},
+		{`{Name=n;}`, struct{ Name *string }{new(string)}, "plist: cannot decode into non-pointer struct { Name *string }"},
+		{`{Name=n;}`, struct{ Other string }{}, "plist: cannot decode into non-pointer struct { Other string }"},
+		{`<string>s</string>`, valueSink{new(string)}, "plist: cannot decode into non-pointer plist.valueSink"},
 		{`{Name=n;}`, nilPointer, "plist: cannot decode into nil *plist.record"},
 		{`{Name=n;}`, struct{ Name *string }{}, "plist: cannot decode into non-pointer struct { Name *string }"},
 		{`{Name=n;}`, embedsName{}, "plist: cannot decode into non-pointer plist.embedsName"},
@@ -140,29 +146,8 @@ func TestUnmarshalInvalidTarget(t *testing.T) {
 	}
 }
 
-func TestUnmarshalWithoutPointer(t *testing.T) {
-	document := []byte(`<dict><key>Name</key><string>n</string></dict>`)
-
-	byValue := map[string]string{}
-	if err := Unmarshal(document, byValue); err != nil || byValue["Name"] != "n" {
-		t.Errorf("map by value: decoded %q with error %v", byValue, err)
-	}
-
-	var name string
-	if err := Unmarshal([]byte(`<string>n</string>`), valueSink{&name}); err != nil || name != "n" {
-		t.Errorf("Unmarshaler by value: decoded %q with error %v", name, err)
-	}
-
-	holder := struct{ Name *string }{new(string)}
-	if err := Unmarshal(document, holder); err != nil || *holder.Name != "n" {
-		t.Errorf("struct holding a pointer: decoded %q with error %v", *holder.Name, err)
-	}
-
-	if err := Unmarshal(document, struct{ Other string }{}); err != nil {
-		t.Errorf("struct by value with nothing to store: %v", err)
-	}
-
-	format, err := unmarshalFormat(document, nil)
+func TestDecoderReportsFormatForNilTarget(t *testing.T) {
+	format, err := unmarshalFormat([]byte(`<dict><key>Name</key><string>n</string></dict>`), nil)
 	if format != FormatXML || err == nil {
 		t.Errorf("nil target: format %s with error %v, want XML and an error", format.String(), err)
 	}
@@ -225,5 +210,165 @@ func TestUnmarshalCallbackFromGoroutines(t *testing.T) {
 	}
 	if got.first != "s" || got.second != "s" {
 		t.Errorf("decoded %q and %q, want \"s\" twice", got.first, got.second)
+	}
+}
+
+func TestUnmarshalNumbersIntoAny(t *testing.T) {
+	document := xmlPreamble + `<plist version="1.0"><array><integer>1</integer><integer>-1</integer>` +
+		`<integer>9223372036854775807</integer><integer>9223372036854775808</integer><real>1.5</real></array></plist>`
+	var got any
+	if err := Unmarshal([]byte(document), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []any{int64(1), int64(-1), int64(math.MaxInt64), uint64(math.MaxInt64 + 1), 1.5}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("decoded %#v, want %#v", got, want)
+	}
+}
+
+func TestUnmarshalNumberOutOfRange(t *testing.T) {
+	tests := []struct {
+		value  string
+		target any
+	}{
+		{"<integer>128</integer>", new(int8)},
+		{"<integer>-129</integer>", new(int8)},
+		{"<integer>9223372036854775808</integer>", new(int64)},
+		{"<integer>256</integer>", new(uint8)},
+		{"<integer>-1</integer>", new(uint64)},
+		{"<real>1e39</real>", new(float32)},
+		{"<real>-1e39</real>", new(float32)},
+		{"<real>3.4028235677973366e+38</real>", new(float32)},
+		{"<dict><key>CF$UID</key><integer>300</integer></dict>", new(int8)},
+	}
+	for _, tc := range tests {
+		document := xmlPreamble + `<plist version="1.0">` + tc.value + `</plist>`
+		err := Unmarshal([]byte(document), tc.target)
+		var typeErr *UnmarshalTypeError
+		if !errors.As(err, &typeErr) || typeErr.Type != reflect.TypeOf(tc.target).Elem() {
+			t.Errorf("%s into %T: error %v with value %v, want an UnmarshalTypeError", tc.value, tc.target, err, reflect.ValueOf(tc.target).Elem())
+		}
+	}
+
+	var limits struct {
+		I8  int8
+		U8  uint8
+		F32 float32
+		Max float32
+		Inf float32
+	}
+	document := xmlPreamble + `<plist version="1.0"><dict><key>I8</key><integer>-128</integer><key>U8</key><integer>255</integer>` +
+		`<key>F32</key><real>3.4e38</real><key>Max</key><real>3.4028235e+38</real><key>Inf</key><real>-inf</real></dict></plist>`
+	if err := Unmarshal([]byte(document), &limits); err != nil || limits.I8 != -128 || limits.U8 != 255 || limits.F32 != 3.4e38 ||
+		limits.Max != math.MaxFloat32 || !math.IsInf(float64(limits.Inf), -1) {
+		t.Errorf("values at the limits decoded as %+v with error %v", limits, err)
+	}
+
+	var coerced struct{ I8 int8 }
+	if err := Unmarshal([]byte(`{I8 = 128;}`), &coerced); err == nil || coerced.I8 != 0 {
+		t.Errorf("OpenStep 128 into int8: got %d with error %v, want an error", coerced.I8, err)
+	}
+}
+
+func TestUnmarshalNonNegativeSignedIntoUnsigned(t *testing.T) {
+	int128HighOnesLowFive := "bplist00\x14\xff\xff\xff\xff\xff\xff\xff\xff\x00\x00\x00\x00\x00\x00\x00\x05\x08" +
+		"\x00\x00\x00\x00\x00\x00\x01\x01\x00\x00\x00\x00\x00\x00\x00\x01" +
+		"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x19"
+	tests := []struct {
+		document string
+		want     uint64
+	}{
+		{xmlPreamble + `<plist version="1.0"><integer>-0</integer></plist>`, 0},
+		{`<*I-0>`, 0},
+		{int128HighOnesLowFive, 5},
+	}
+	for _, tc := range tests {
+		var got uint64
+		if err := Unmarshal([]byte(tc.document), &got); err != nil || got != tc.want {
+			t.Errorf("%q: decoded %d with error %v, want %d", tc.document, got, err, tc.want)
+		}
+	}
+}
+
+func TestUnmarshalReplacesSlice(t *testing.T) {
+	backing := []string{"old0", "old1", "old2", "old3"}
+	got := backing[:1]
+	document := xmlPreamble + `<plist version="1.0"><array><string>a</string><string>b</string></array></plist>`
+	if err := Unmarshal([]byte(document), &got); err != nil || !reflect.DeepEqual(got, []string{"a", "b"}) {
+		t.Errorf("decoded %q with error %v, want [a b]", got, err)
+	}
+	if !reflect.DeepEqual(backing, []string{"old0", "old1", "old2", "old3"}) {
+		t.Errorf("the old backing array changed to %q", backing)
+	}
+
+	type pair struct{ A, B int }
+	pairs := []pair{{1, 2}}
+	document = xmlPreamble + `<plist version="1.0"><array><dict><key>A</key><integer>5</integer></dict></array></plist>`
+	if err := Unmarshal([]byte(document), &pairs); err != nil || !reflect.DeepEqual(pairs, []pair{{5, 0}}) {
+		t.Errorf("decoded %+v with error %v, want [{5 0}]", pairs, err)
+	}
+
+	var empty []int
+	if err := Unmarshal([]byte(xmlPreamble+`<plist version="1.0"><array/></plist>`), &empty); err != nil || empty == nil || len(empty) != 0 {
+		t.Errorf("empty array decoded as %#v with error %v, want an empty slice that is not nil", empty, err)
+	}
+}
+
+func TestUnmarshalReplacesArray(t *testing.T) {
+	numbers := [4]int{9, 9, 9, 9}
+	document := xmlPreamble + `<plist version="1.0"><array><integer>1</integer></array></plist>`
+	if err := Unmarshal([]byte(document), &numbers); err != nil || numbers != [4]int{1, 0, 0, 0} {
+		t.Errorf("decoded %v with error %v, want [1 0 0 0]", numbers, err)
+	}
+
+	bytes := [4]byte{9, 9, 9, 9}
+	document = xmlPreamble + `<plist version="1.0"><data>AQ==</data></plist>`
+	if err := Unmarshal([]byte(document), &bytes); err != nil || bytes != [4]byte{1, 0, 0, 0} {
+		t.Errorf("decoded %v with error %v, want [1 0 0 0]", bytes, err)
+	}
+
+	short := [1]int{9}
+	document = xmlPreamble + `<plist version="1.0"><array><integer>1</integer><integer>2</integer></array></plist>`
+	if err := Unmarshal([]byte(document), &short); err == nil || short != [1]int{9} {
+		t.Errorf("two elements into [1]int: got %v with error %v, want an error and no change", short, err)
+	}
+}
+
+func TestUnmarshalIntoPointerInInterface(t *testing.T) {
+	type record struct {
+		Name  string
+		Count int
+	}
+	document := []byte(xmlPreamble + `<plist version="1.0"><dict><key>Name</key><string>n</string></dict></plist>`)
+	decoded := map[string]any{"Name": "n"}
+
+	existing := &record{Count: 7}
+	var held any = existing
+	if err := Unmarshal(document, &held); err != nil || held != any(existing) || *existing != (record{Name: "n", Count: 7}) {
+		t.Errorf("interface holding a pointer: holds %#v with error %v, want the same pointer to {n 7}", held, err)
+	}
+
+	field := struct{ Value any }{Value: &record{Count: 7}}
+	nested := []byte(xmlPreamble + `<plist version="1.0"><dict><key>Value</key><dict><key>Name</key><string>n</string></dict></dict></plist>`)
+	err := Unmarshal(nested, &field)
+	if got, ok := field.Value.(*record); err != nil || !ok || *got != (record{Name: "n", Count: 7}) {
+		t.Errorf("field holding a pointer: holds %#v with error %v, want a pointer to {n 7}", field.Value, err)
+	}
+
+	var value any = record{Count: 7}
+	if err := Unmarshal(document, &value); err != nil || !reflect.DeepEqual(value, decoded) {
+		t.Errorf("interface holding a struct: holds %#v with error %v, want %v", value, err, decoded)
+	}
+
+	var self any
+	self = &self
+	if err := Unmarshal(document, &self); err != nil || !reflect.DeepEqual(self, decoded) {
+		t.Errorf("interface holding a pointer to itself: holds %#v with error %v, want %v", self, err, decoded)
+	}
+
+	var a, b any
+	a, b = &b, &a
+	if err := Unmarshal(document, &a); err != nil || !reflect.DeepEqual(a, decoded) || b != any(&a) {
+		t.Errorf("two interfaces holding pointers to each other: hold %#v and %#v with error %v", a, b, err)
 	}
 }

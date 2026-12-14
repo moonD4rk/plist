@@ -1,6 +1,7 @@
 package plist
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"sync"
@@ -27,8 +28,9 @@ func isEmptyValue(v reflect.Value) bool {
 
 // A field is one struct field that is encoded and decoded, reached through index.
 type field struct {
-	name  string
-	index []int
+	name   string
+	tagged bool // name comes from the tag
+	index  []int
 
 	// Bit i is set when the struct field at index[i] is tagged omitempty. A path through
 	// embedded structs has one bit per level, so levels past the 64th lose their flag.
@@ -45,20 +47,21 @@ func cachedFields(typ reflect.Type) structFields {
 		fields, _ := cached.(structFields)
 		return fields
 	}
-	fields := fieldsOf(typ, nil)
+	fields := dominantFields(fieldsOf(typ, nil))
 	fieldCache.Store(typ, fields)
 	return fields
 }
 
-// fieldsOf leaves out an embedded type found in embedding: its fields are already promoted from a shallower level.
+// fieldsOf returns the fields of typ and of the structs it embeds, also those that others hide. It leaves out
+// an embedded type found in embedding: its fields are already there from a shallower level.
 func fieldsOf(typ reflect.Type, embedding []reflect.Type) structFields {
 	embedding = append(embedding, typ)
 
 	var fields structFields
 	for i := 0; i < typ.NumField(); i++ {
 		sf := typ.Field(i)
-		if sf.PkgPath != "" || sf.Tag.Get("plist") == "-" {
-			continue // unexported, or excluded with plist:"-"
+		if sf.Tag.Get("plist") == "-" {
+			continue
 		}
 
 		f := newField(sf)
@@ -68,7 +71,9 @@ func fieldsOf(typ reflect.Type, embedding []reflect.Type) structFields {
 			}
 			continue
 		}
-		fields = fields.add(f)
+		if sf.IsExported() {
+			fields = append(fields, f)
+		}
 	}
 	return fields
 }
@@ -99,6 +104,7 @@ func newField(sf reflect.StructField) field {
 	options := strings.Split(sf.Tag.Get("plist"), ",")
 	if options[0] != "" {
 		f.name = options[0]
+		f.tagged = true
 	}
 	for _, option := range options[1:] {
 		if option == "omitempty" {
@@ -112,34 +118,41 @@ func (fields structFields) addEmbedded(outer field, inner structFields) structFi
 	for _, f := range inner {
 		f.index = append(append([]int(nil), outer.index...), f.index...)
 		f.omitEmptyMask = outer.omitEmptyMask | (f.omitEmptyMask << uint(len(outer.index)))
-		fields = fields.add(f)
+		fields = append(fields, f)
 	}
 	return fields
 }
 
-// add appends added unless a field of the same name is embedded less deeply; it replaces those that are not.
-func (fields structFields) add(added field) structFields {
-	kept := fields[:0:0]
-	for _, f := range fields {
-		if f.name != added.name {
-			kept = append(kept, f)
-			continue
+// dominantFields keeps, of the fields that share a name, the one embedded least deeply. Of several at
+// that depth it keeps the only one whose tag has the name; if there is none or more, it drops them all.
+// That is the rule for Go selectors, with the tie-break for tagged fields from encoding/json.
+func dominantFields(candidates structFields) structFields {
+	var fields structFields
+	for i, f := range candidates {
+		dominant := true
+		for j, other := range candidates {
+			if j == i || other.name != f.name {
+				continue
+			}
+			if len(other.index) < len(f.index) || len(other.index) == len(f.index) && (other.tagged || !f.tagged) {
+				dominant = false
+				break
+			}
 		}
-		if len(f.index) < len(added.index) {
-			return fields
+		if dominant {
+			fields = append(fields, f)
 		}
 	}
-	return append(kept, added)
+	return fields
 }
 
 // fieldForDecode is v.FieldByIndex(f.index), except that it allocates nil embedded pointers on the way.
-// It returns the zero Value if it cannot set one.
 func (f field) fieldForDecode(v reflect.Value) reflect.Value {
 	for i, x := range f.index {
 		if i > 0 && v.Kind() == reflect.Ptr && v.Type().Elem().Kind() == reflect.Struct {
 			if v.IsNil() {
 				if !v.CanSet() {
-					return reflect.Value{}
+					panic(fmt.Errorf("plist: cannot set embedded pointer to unexported struct type %v", v.Type().Elem()))
 				}
 				v.Set(reflect.New(v.Type().Elem()))
 			}

@@ -108,7 +108,7 @@ func TestDecode(t *testing.T) {
 			results := make(map[Format]any)
 			for fmt, doc := range test.Documents {
 				if test.SkipDecode[fmt] {
-					return
+					continue
 				}
 				t.Run(fmt.String(), func(t *testing.T) {
 					val := reflect.New(expReflect.Type()).Interface()

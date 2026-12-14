@@ -361,16 +361,17 @@ var tests = []TestData{
 		SkipEncode: map[Format]bool{FormatXML: true},
 	},
 	{
-		Name:  "Floats of Increasing Bitness",
-		Value: []any{float32(math.MaxFloat32), float64(math.MaxFloat64)},
+		Name:        "Floats of Increasing Bitness",
+		Value:       []any{float32(math.MaxFloat32), float64(math.MaxFloat64)},
+		DecodeValue: []any{float64(math.MaxFloat32), float64(math.MaxFloat64)},
 		Documents: map[Format][]byte{
 			FormatOpenStep: []byte(`("3.4028234663852886e+38","1.7976931348623157e+308",)`),
 			FormatGNUstep:  []byte(`(<*R3.4028234663852886e+38>,<*R1.7976931348623157e+308>,)`),
 			FormatXML:      []byte(xmlPreamble + `<plist version="1.0"><array><real>3.4028234663852886e+38</real><real>1.7976931348623157e+308</real></array></plist>`),
 			FormatBinary:   {98, 112, 108, 105, 115, 116, 48, 48, 162, 1, 2, 34, 127, 127, 255, 255, 35, 127, 239, 255, 255, 255, 255, 255, 255, 8, 11, 16, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 25},
 		},
-		// We can't store varying bitness in text formats.
-		SkipDecode: map[Format]bool{FormatXML: true, FormatOpenStep: true, FormatGNUstep: true},
+		// An OpenStep document holds only strings.
+		SkipDecode: map[Format]bool{FormatOpenStep: true},
 	},
 	{
 		Name:  "Boolean True",
@@ -397,6 +398,10 @@ var tests = []TestData{
 		Value: map[string]any{
 			"float":  1.0,
 			"uint64": uint64(1),
+		},
+		DecodeValue: map[string]any{
+			"float":  1.0,
+			"uint64": int64(1),
 		},
 		Documents: map[Format][]byte{
 			FormatOpenStep: []byte(`{float=1;uint64=1;}`),
@@ -454,7 +459,7 @@ var tests = []TestData{
 		},
 		DecodeValue: map[string]any{
 			"float":  1.5,
-			"uint64": uint64(1),
+			"uint64": int64(1),
 		},
 		Documents: map[Format][]byte{
 			FormatOpenStep: []byte(`{float=1.5;uint64=1;}`),
@@ -596,6 +601,24 @@ var tests = []TestData{
 			"Hello",
 			[]byte("data"),
 			uint64(100),
+			time.Date(2013, 11, 27, 0, 34, 0, 0, time.UTC),
+		},
+		DecodeValue: []any{
+			"Hello",
+			float64(32.0),
+			float64(32.0),
+			[]byte("data"),
+			float64(64.0),
+			float64(64.0),
+			int64(100),
+			float64(32.0),
+			time.Date(2013, 11, 27, 0, 34, 0, 0, time.UTC),
+			float64(32.0),
+			float64(64.0),
+			float64(64.0),
+			"Hello",
+			[]byte("data"),
+			int64(100),
 			time.Date(2013, 11, 27, 0, 34, 0, 0, time.UTC),
 		},
 		Documents: map[Format][]byte{
@@ -907,15 +930,14 @@ var tests = []TestData{
 			int64(9223372036854775807),
 		},
 		DecodeValue: []any{
-			// interface decoding promotes all numbers to u/int64
 			int64(-128),
-			uint64(127),
+			int64(127),
 			int64(-32768),
-			uint64(32767),
+			int64(32767),
 			int64(-2147483648),
-			uint64(2147483647),
+			int64(2147483647),
 			int64(-9223372036854775808),
-			uint64(9223372036854775807),
+			int64(9223372036854775807),
 		},
 		Documents: map[Format][]byte{
 			FormatBinary: {0x62, 0x70, 0x6c, 0x69, 0x73, 0x74, 0x30, 0x30, 0xa8, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x13, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x80, 0x10, 0x7f, 0x13, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x80, 0x00, 0x11, 0x7f, 0xff, 0x13, 0xff, 0xff, 0xff, 0xff, 0x80, 0x00, 0x00, 0x00, 0x12, 0x7f, 0xff, 0xff, 0xff, 0x13, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x13, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x08, 0x11, 0x1a, 0x1c, 0x25, 0x28, 0x31, 0x36, 0x3f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x48},
@@ -965,7 +987,7 @@ var tests = []TestData{
 	},
 	{
 		Name:  "Text document with quoted GNUstep values",
-		Value: []any{uint64(1048576), uint64(1234), true},
+		Value: []any{int64(1048576), int64(1234), true},
 		Documents: map[Format][]byte{
 			FormatGNUstep: []byte(`(<*I"1048576">, <*I"1234>, <*B"Y>)`),
 		},

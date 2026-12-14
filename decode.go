@@ -3,9 +3,8 @@ package plist
 import (
 	"bytes"
 	"encoding"
-	"errors"
-	"fmt"
 	"io"
+	"math"
 	"reflect"
 	"runtime"
 	"strconv"
@@ -100,30 +99,31 @@ func startsWithTag(data []byte) bool {
 // Unmarshal parses the property list in data and stores the result in the value pointed to by v.
 // It detects the format from the document itself; a Decoder reports which format it found.
 //
-// v must be a non-nil pointer. As an exception, a non-nil map can receive a dictionary.
-// Unmarshal returns an error if it has to store a value and v gives it no way to do so.
+// If v is nil or not a pointer, Unmarshal returns an error.
 //
 // Unmarshal uses the inverse of the type encodings that Marshal uses, allocating maps, slices and
 // pointers as necessary:
 //
 //   - A dictionary is stored in a struct or in a map whose key type is a string type. Keys are matched
 //     to struct fields by the names Marshal would write, case-sensitively, and a key without a field
-//     is ignored. Entries are added to a map that already has some.
-//   - An array is stored in a slice or an array. Its elements are appended to the slice. An array
-//     that is too short for them is an error; one that is longer keeps its remaining elements.
-//   - Data is stored in a slice or an array of bytes. A binary property list can store equal data
-//     once and refer to it from several places; the slices decoded from it then share memory, so
-//     copy such a slice before changing its bytes.
+//     is ignored. A nil embedded pointer is allocated for a key that needs it, which is an error if
+//     its struct type is unexported. Entries are added to a map that already has some.
+//   - An array is stored in a slice or an array. Either is replaced by one that holds just its elements:
+//     an empty array gives an empty slice that is not nil, and the elements of a Go array past them are
+//     zero. A Go array that is too short for them is an error.
+//   - Data is stored in a slice or an array of bytes, and the bytes of a Go array past it are zero.
+//     A binary property list can store equal data once and refer to it from several places; the
+//     slices decoded from it then share memory, so copy such a slice before changing its bytes.
 //   - A date is stored in a time.Time.
 //   - A string is stored in a string, or passed to UnmarshalText if the value implements
 //     encoding.TextUnmarshaler.
 //
-// To decode into an empty interface value, Unmarshal replaces whatever the interface holds with one
-// of the following:
+// To decode into an interface value that holds a non-nil pointer, Unmarshal decodes into the value
+// the pointer points to. Into any other empty interface value, it stores one of the following:
 //
 //	string, bool
-//	uint64, or int64 for negative integers
-//	float64, or float32 for the 32-bit reals of binary property lists
+//	int64, or uint64 for integers above math.MaxInt64
+//	float64
 //	time.Time, for dates
 //	plist.UID for "CoreFoundation Keyed Archiver UIDs" (convertible to uint64)
 //	[]byte, for plist data
@@ -131,8 +131,7 @@ func startsWithTag(data []byte) bool {
 //	map[string]any, for plist dictionaries
 //
 // If a property list value is not appropriate for a given value type, Unmarshal aborts immediately and returns an error.
-// The range of a number is not checked: an integer that does not fit the target type is truncated, and a real
-// that does not fit a float32 becomes an infinity.
+// So does a number outside the range of its target type; a real stored in a float32 is rounded to float32 precision.
 //
 // As Go does not support 128-bit types, and we don't want to pretend we're giving the user integer types (as opposed to
 // secretly passing them structs), Unmarshal will drop the high 64 bits of any 128-bit integers encoded in binary property lists.
@@ -141,14 +140,18 @@ func startsWithTag(data []byte) bool {
 // When Unmarshal encounters an OpenStep property list, it will enter a relaxed parsing mode: OpenStep property lists can only store
 // plain old data as strings, so we will attempt to recover integer, floating-point, boolean and date values wherever they are necessary.
 // (for example, if Unmarshal attempts to unmarshal an OpenStep property list into a time.Time, it will try to parse the string it
-// receives as a time.) Integers must be decimal, and booleans are read by strconv.ParseBool.
+// receives as a time.) Integers must be decimal and in the range of the target type, and booleans are read by
+// strconv.ParseBool.
 //
 // Unmarshal recognizes a binary property list by its magic number. It reads a document as XML if the
 // first character after an optional byte order mark and white space is '<', and as OpenStep or GNUstep
 // text otherwise, or if the first XML element is not one a property list has.
 //
 // Unmarshal returns a *SyntaxError for a document that is not a well-formed property list, and an
-// *UnmarshalTypeError for a value that does not fit the Go value that takes its place.
+// *UnmarshalTypeError for a value that does not fit the Go value that takes its place: a value of
+// another type, a number out of its range, an array longer than a Go array, a dictionary for a map
+// whose keys are not strings, or an OpenStep string that does not parse as the value it is stored in.
+// It returns the error of an UnmarshalPlist or UnmarshalText method as it is.
 //
 // Unmarshal limits the work a document can ask for, and the error for a document over a limit wraps
 // ErrLimitExceeded. Containers nested deeper than about 128 levels are over the limit. A binary property
@@ -168,24 +171,11 @@ func settable(dst reflect.Value) reflect.Value {
 	return dst
 }
 
-// unmarshalInto reports a value that cannot be set as a fault of v, the value the caller passed in.
 func (d *Decoder) unmarshalInto(src cfValue, v any) {
 	target := reflect.ValueOf(v)
-	defer func() {
-		r := recover()
-		if r == nil {
-			return
-		}
-		if err, ok := r.(error); !ok || !errors.Is(err, errNotSettable) {
-			panic(r)
-		}
-		if !target.IsValid() {
-			panic(&invalidTargetError{})
-		}
-		isNil := (target.Kind() == reflect.Ptr || target.Kind() == reflect.Map) && target.IsNil()
-		panic(&invalidTargetError{typ: target.Type(), isNil: isNil})
-	}()
-
+	if target.Kind() != reflect.Ptr || target.IsNil() {
+		panic(&invalidTargetError{typ: reflect.TypeOf(v)})
+	}
 	d.unmarshal(src, target)
 }
 
@@ -232,29 +222,36 @@ func (d *Decoder) unmarshalTime(date cfDate, dst reflect.Value) {
 }
 
 func (d *Decoder) unmarshalCoerced(s string, dst reflect.Value) {
+	check := func(err error) {
+		if err != nil {
+			panic(&UnmarshalTypeError{Value: "string", Type: dst.Type()})
+		}
+	}
 	switch dst.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		i := must(strconv.ParseInt(s, 10, 64))
+		i, err := strconv.ParseInt(s, 10, dst.Type().Bits())
+		check(err)
 		settable(dst).SetInt(i)
 		return
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		i := must(strconv.ParseUint(s, 10, 64))
+		i, err := strconv.ParseUint(s, 10, dst.Type().Bits())
+		check(err)
 		settable(dst).SetUint(i)
 		return
 	case reflect.Float32, reflect.Float64:
-		f := must(strconv.ParseFloat(s, 64))
+		f, err := strconv.ParseFloat(s, dst.Type().Bits())
+		check(err)
 		settable(dst).SetFloat(f)
 		return
 	case reflect.Bool:
-		b := must(strconv.ParseBool(s))
+		b, err := strconv.ParseBool(s)
+		check(err)
 		settable(dst).SetBool(b)
 		return
 	case reflect.Struct:
 		if dst.Type() == timeType {
 			t, err := time.Parse(textDateLayout, s)
-			if err != nil {
-				panic(err)
-			}
+			check(err)
 			settable(dst).Set(reflect.ValueOf(t.In(time.UTC)))
 			return
 		}
@@ -262,6 +259,37 @@ func (d *Decoder) unmarshalCoerced(s string, dst reflect.Value) {
 	default:
 		panic(&UnmarshalTypeError{Value: "string", Type: dst.Type()})
 	}
+}
+
+// indirect follows pointers, allocating nil ones, and the non-nil pointer an interface holds.
+// It follows each such pointer once, so that an interface that leads back to itself is replaced.
+func indirect(dst reflect.Value) reflect.Value {
+	var followed []reflect.Value
+	for {
+		if dst.Kind() == reflect.Interface && !dst.IsNil() {
+			if held := dst.Elem(); held.Kind() == reflect.Ptr && !held.IsNil() && !containsPointer(followed, held) {
+				followed = append(followed, held)
+				dst = held
+				continue
+			}
+		}
+		if dst.Kind() != reflect.Ptr {
+			return dst
+		}
+		if dst.IsNil() {
+			settable(dst).Set(reflect.New(dst.Type().Elem()))
+		}
+		dst = dst.Elem()
+	}
+}
+
+func containsPointer(pointers []reflect.Value, p reflect.Value) bool {
+	for _, q := range pointers {
+		if q.Type() == p.Type() && q.Pointer() == p.Pointer() {
+			return true
+		}
+	}
+	return false
 }
 
 func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
@@ -272,13 +300,7 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 		panic(errNotSettable)
 	}
 
-	for dst.Kind() == reflect.Ptr {
-		if dst.IsNil() {
-			settable(dst).Set(reflect.New(dst.Type().Elem()))
-		}
-		dst = dst.Elem()
-	}
-
+	dst = indirect(dst)
 	if isEmptyInterface(dst) {
 		v := d.valueInterface(src)
 		settable(dst).Set(reflect.ValueOf(v))
@@ -327,21 +349,13 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 
 		panic(incompatibleTypeError)
 	case *cfInteger:
-		switch dst.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			settable(dst).SetInt(int64(src.value))
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-			settable(dst).SetUint(src.value)
-		default:
-			panic(incompatibleTypeError)
-		}
+		storeInteger(dst, src.signed && int64(src.value) < 0, src.value, incompatibleTypeError)
 	case *cfReal:
-		if dst.Kind() == reflect.Float32 || dst.Kind() == reflect.Float64 {
-			// TODO: Consider warning on a downcast (storing a 64-bit value in a 32-bit reflect)
-			settable(dst).SetFloat(src.value)
-		} else {
+		if dst.Kind() != reflect.Float32 && dst.Kind() != reflect.Float64 ||
+			dst.Kind() == reflect.Float32 && overflowsFloat32(src.value) {
 			panic(incompatibleTypeError)
 		}
+		settable(dst).SetFloat(src.value)
 	case cfBool:
 		if dst.Kind() == reflect.Bool {
 			settable(dst).SetBool(bool(src))
@@ -363,25 +377,16 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 			settable(dst).SetBytes(b)
 		case reflect.Array:
 			if dst.Len() < len(b) {
-				panic(fmt.Errorf("plist: attempted to unmarshal %d bytes into a byte array of size %d", len(b), dst.Len()))
+				panic(incompatibleTypeError)
 			}
-			copy(settable(dst).Bytes(), b)
+			array := reflect.New(settable(dst).Type()).Elem()
+			copy(array.Bytes(), b)
+			dst.Set(array)
 		default:
 			panic(incompatibleTypeError)
 		}
 	case cfUID:
-		if dst.Type() == uidType {
-			settable(dst).SetUint(uint64(src))
-		} else {
-			switch dst.Kind() {
-			case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-				settable(dst).SetInt(int64(src))
-			case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-				settable(dst).SetUint(uint64(src))
-			default:
-				panic(incompatibleTypeError)
-			}
-		}
+		storeInteger(dst, false, uint64(src), incompatibleTypeError)
 	case *cfArray:
 		d.unmarshalArray(src, dst)
 	case *cfDict:
@@ -389,45 +394,48 @@ func (d *Decoder) unmarshal(src cfValue, dst reflect.Value) {
 	}
 }
 
-func (d *Decoder) unmarshalArray(a *cfArray, dst reflect.Value) {
-	var n int
-	switch dst.Kind() {
-	case reflect.Slice:
-		// reflect.Value.Grow would not do: it carries the elements between len and cap over to the new array.
-		n = dst.Len()
-		total := n + len(a.values)
-		if total > settable(dst).Cap() {
-			capacity := dst.Cap()
-			for capacity < total {
-				capacity = growSliceCap(capacity)
-			}
-			grown := reflect.MakeSlice(dst.Type(), n, capacity)
-			reflect.Copy(grown, dst)
-			dst.Set(grown)
-		}
-		dst.SetLen(total)
-	case reflect.Array:
-		if len(a.values) > dst.Cap() {
-			panic(fmt.Errorf("plist: attempted to unmarshal %d values into an array of size %d", len(a.values), dst.Cap()))
-		}
-	default:
-		panic(&UnmarshalTypeError{Value: a.typeName(), Type: dst.Type()})
-	}
+// The halfway point between math.MaxFloat32 and 2^128 is where a float64 starts to round to an infinite float32.
+func overflowsFloat32(v float64) bool {
+	return !math.IsInf(v, 0) && math.Abs(v) >= 0x1.ffffffp+127
+}
 
-	for _, value := range a.values {
-		d.unmarshal(value, dst.Index(n))
-		n++
+// A negative n is in two's complement, as cfInteger holds it.
+func storeInteger(dst reflect.Value, negative bool, n uint64, err error) {
+	switch dst.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		if !negative && n > math.MaxInt64 || dst.OverflowInt(int64(n)) {
+			panic(err)
+		}
+		settable(dst).SetInt(int64(n))
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		if negative || dst.OverflowUint(n) {
+			panic(err)
+		}
+		settable(dst).SetUint(n)
+	default:
+		panic(err)
 	}
 }
 
-func growSliceCap(c int) int {
-	switch {
-	case c == 0:
-		return 4
-	case c < 1024:
-		return c * 2 // Double for small slices
+func (d *Decoder) unmarshalArray(a *cfArray, dst reflect.Value) {
+	switch dst.Kind() {
+	case reflect.Slice:
+		slice := reflect.MakeSlice(settable(dst).Type(), len(a.values), len(a.values))
+		for i, value := range a.values {
+			d.unmarshal(value, slice.Index(i))
+		}
+		dst.Set(slice)
+	case reflect.Array:
+		if len(a.values) > dst.Len() {
+			panic(&UnmarshalTypeError{Value: a.typeName(), Type: dst.Type()})
+		}
+		array := reflect.New(settable(dst).Type()).Elem()
+		for i, value := range a.values {
+			d.unmarshal(value, array.Index(i))
+		}
+		dst.Set(array)
 	default:
-		return c + c/4 // Increase by 25% for large slices
+		panic(&UnmarshalTypeError{Value: a.typeName(), Type: dst.Type()})
 	}
 }
 
@@ -435,6 +443,9 @@ func (d *Decoder) unmarshalDict(dict *cfDict, dst reflect.Value) {
 	typ := dst.Type()
 	switch dst.Kind() {
 	case reflect.Struct:
+		if typ == timeType {
+			panic(&UnmarshalTypeError{Value: dict.typeName(), Type: typ})
+		}
 		entries := make(map[string]cfValue, len(dict.keys))
 		for i, key := range dict.keys {
 			entries[key] = dict.values[i]
@@ -446,12 +457,11 @@ func (d *Decoder) unmarshalDict(dict *cfDict, dst reflect.Value) {
 			}
 		}
 	case reflect.Map:
+		if !stringType.ConvertibleTo(typ.Key()) {
+			panic(&UnmarshalTypeError{Value: dict.typeName(), Type: typ})
+		}
 		if dst.IsNil() {
 			settable(dst).Set(reflect.MakeMap(typ))
-		}
-
-		if !stringType.ConvertibleTo(dst.Type().Key()) {
-			panic(fmt.Errorf("plist: attempt to decode dictionary into map with non-string key type `%v'", dst.Type().Key()))
 		}
 
 		for i, key := range dict.keys {
@@ -471,14 +481,11 @@ func (d *Decoder) valueInterface(src cfValue) any {
 	case cfString:
 		return string(src)
 	case *cfInteger:
-		if src.signed {
+		if src.signed || src.value <= math.MaxInt64 {
 			return int64(src.value)
 		}
 		return src.value
 	case *cfReal:
-		if src.is32 {
-			return float32(src.value)
-		}
 		return src.value
 	case cfBool:
 		return bool(src)
