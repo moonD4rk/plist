@@ -19,7 +19,7 @@ func TestCustomDateUnmarshal(t *testing.T) {
 </plist>`
 
 	var custom CustomDate
-	if _, err := Unmarshal([]byte(input), &custom); err != nil {
+	if err := Unmarshal([]byte(input), &custom); err != nil {
 		t.Error(err)
 	}
 }
@@ -126,14 +126,14 @@ func TestUnmarshalInvalidTarget(t *testing.T) {
 	for _, tc := range tests {
 		for _, format := range allFormats {
 			var value any
-			if _, err := Unmarshal([]byte(tc.document), &value); err != nil {
+			if err := Unmarshal([]byte(tc.document), &value); err != nil {
 				t.Fatal(err)
 			}
 			document, err := Marshal(value, format)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Unmarshal(document, tc.target); err == nil || err.Error() != tc.want {
+			if err := Unmarshal(document, tc.target); err == nil || err.Error() != tc.want {
 				t.Errorf("%s into %#v: error = %v, want %s", document, tc.target, err, tc.want)
 			}
 		}
@@ -144,25 +144,25 @@ func TestUnmarshalWithoutPointer(t *testing.T) {
 	document := []byte(`<dict><key>Name</key><string>n</string></dict>`)
 
 	byValue := map[string]string{}
-	if _, err := Unmarshal(document, byValue); err != nil || byValue["Name"] != "n" {
+	if err := Unmarshal(document, byValue); err != nil || byValue["Name"] != "n" {
 		t.Errorf("map by value: decoded %q with error %v", byValue, err)
 	}
 
 	var name string
-	if _, err := Unmarshal([]byte(`<string>n</string>`), valueSink{&name}); err != nil || name != "n" {
+	if err := Unmarshal([]byte(`<string>n</string>`), valueSink{&name}); err != nil || name != "n" {
 		t.Errorf("Unmarshaler by value: decoded %q with error %v", name, err)
 	}
 
 	holder := struct{ Name *string }{new(string)}
-	if _, err := Unmarshal(document, holder); err != nil || *holder.Name != "n" {
+	if err := Unmarshal(document, holder); err != nil || *holder.Name != "n" {
 		t.Errorf("struct holding a pointer: decoded %q with error %v", *holder.Name, err)
 	}
 
-	if _, err := Unmarshal(document, struct{ Other string }{}); err != nil {
+	if err := Unmarshal(document, struct{ Other string }{}); err != nil {
 		t.Errorf("struct by value with nothing to store: %v", err)
 	}
 
-	format, err := Unmarshal(document, nil)
+	format, err := unmarshalFormat(document, nil)
 	if format != FormatXML || err == nil {
 		t.Errorf("nil target: format %s with error %v, want XML and an error", format.String(), err)
 	}
@@ -220,7 +220,7 @@ func (c *concurrentCallback) UnmarshalPlist(unmarshal func(any) error) error {
 
 func TestUnmarshalCallbackFromGoroutines(t *testing.T) {
 	var got concurrentCallback
-	if _, err := Unmarshal([]byte(`<string>s</string>`), &got); err != nil {
+	if err := Unmarshal([]byte(`<string>s</string>`), &got); err != nil {
 		t.Fatal(err)
 	}
 	if got.first != "s" || got.second != "s" {

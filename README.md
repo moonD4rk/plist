@@ -60,7 +60,7 @@ defer f.Close()
 var config map[string]any
 decoder := plist.NewDecoder(f)
 err := decoder.Decode(&config)
-// decoder.Format holds the detected format (plist.FormatXML, plist.FormatBinary, ...)
+// decoder.Format() reports the detected format (plist.FormatXML, plist.FormatBinary, ...)
 ```
 
 ### Marshal to different formats
@@ -92,8 +92,7 @@ xmlData := []byte(`<?xml version="1.0" encoding="UTF-8"?>
 </plist>`)
 
 var result map[string]any
-format, err := plist.Unmarshal(xmlData, &result)
-fmt.Println(format == plist.FormatXML) // true
+err := plist.Unmarshal(xmlData, &result)
 ```
 
 ### Stream encoding

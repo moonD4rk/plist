@@ -1,7 +1,6 @@
 package plist
 
 import (
-	"bytes"
 	"testing"
 )
 
@@ -484,8 +483,7 @@ var InvalidBplists = [][]byte{
 
 func TestInvalidBinaryPlists(t *testing.T) {
 	for _, data := range InvalidBplists {
-		buf := bytes.NewReader(data)
-		d := newBinaryParser(buf)
+		d := newBinaryParser(data)
 		_, err := d.parseDocument()
 		if err == nil {
 			t.Fatal("invalid plist failed to throw error")
@@ -532,7 +530,7 @@ func TestCraftedCountOverflowReturnsErrorNotCrash(t *testing.T) {
 	for _, tc := range tags {
 		t.Run(tc.name, func(t *testing.T) {
 			var v any
-			_, err := Unmarshal(overflowBplist(tc.tag), &v)
+			err := Unmarshal(overflowBplist(tc.tag), &v)
 			if err == nil {
 				t.Fatalf("crafted overflow %s: expected error, got nil", tc.name)
 			}

@@ -1,7 +1,6 @@
 package plist
 
 import (
-	"bufio"
 	"bytes"
 	"encoding"
 	"errors"
@@ -13,25 +12,42 @@ import (
 	"time"
 )
 
-// A Decoder reads a property list from an input stream.
+// A Decoder reads property lists from an input stream.
 type Decoder struct {
-	// Format is the format of the property list that Decode parsed most recently, or zero
-	// before the first one. A Decode that fails to parse its input leaves Format unchanged.
-	Format Format
-
-	reader        io.ReadSeeker
+	reader        io.Reader
+	format        Format
 	coerceStrings bool
 }
 
-// Decode reads one property list from the stream and stores it in the value pointed to by v,
-// following the rules of Unmarshal.
+// NewDecoder returns a Decoder that reads from r.
+func NewDecoder(r io.Reader) *Decoder {
+	return &Decoder{reader: r}
+}
+
+// Decode reads r from its current position to its end, parses what it read as one property list
+// and stores the result in the value pointed to by v, following the rules of Unmarshal.
+// If r holds no more input, Decode returns io.EOF.
 //
-// Decode always starts at the beginning of the stream and reads to its end: it seeks to offset 0
-// first, wherever the stream is positioned. To read a property list that is embedded in a larger
-// file, wrap that part of the file in an io.SectionReader.
-//
-// After Decode has parsed the document, the Decoder's Format field holds its format.
-func (d *Decoder) Decode(v any) (err error) {
+// Decode holds the whole document in memory while it parses it. To read a property list that is
+// part of a larger stream, limit r to that part, as io.LimitReader and io.SectionReader do.
+func (d *Decoder) Decode(v any) error {
+	data, err := io.ReadAll(d.reader)
+	if err != nil {
+		return err
+	}
+	if len(data) == 0 {
+		return io.EOF
+	}
+	return d.decode(data, v)
+}
+
+// Format returns the format of the property list that Decode parsed most recently, or zero before
+// the first one. A Decode that fails to parse its input leaves it unchanged.
+func (d *Decoder) Format() Format {
+	return d.format
+}
+
+func (d *Decoder) decode(data []byte, v any) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(runtime.Error); ok {
@@ -45,106 +61,43 @@ func (d *Decoder) Decode(v any) (err error) {
 		}
 	}()
 
-	if _, err := d.reader.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	first, err := firstParser(d.reader)
+	root, format, err := parse(data)
 	if err != nil {
 		return err
 	}
-	if _, err := d.reader.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-
-	var root cfValue
-	switch first {
-	case FormatBinary:
-		root, err = newBinaryParser(d.reader).parseDocument()
-		if err != nil {
-			// Had a bplist header, but still got an error: we have to die here.
-			return err
-		}
-		d.Format = FormatBinary
-	case FormatXML:
-		root, err = newXMLParser(d.reader).parseDocument()
-		if _, ok := err.(notXMLError); ok {
-			// Rewind: the XML parser might have exhausted the file.
-			if _, err := d.reader.Seek(0, io.SeekStart); err != nil {
-				return err
-			}
-			root, err = d.parseTextDocument()
-		} else if err == nil {
-			d.Format = FormatXML
-		}
-		if err != nil {
-			return err
-		}
-	default:
-		root, err = d.parseTextDocument()
-		if err != nil {
-			return err
-		}
-	}
-
+	d.format = format
+	// OpenStep property lists can only store strings, so numbers, booleans and dates are parsed out of them.
+	d.coerceStrings = format == FormatOpenStep
 	d.unmarshalInto(root, v)
-	return err
+	return nil
 }
 
-func (d *Decoder) parseTextDocument() (cfValue, error) {
-	p := newTextParser(d.reader)
+func parse(data []byte) (cfValue, Format, error) {
+	switch {
+	case bytes.HasPrefix(data, binaryMagic):
+		root, err := newBinaryParser(data).parseDocument()
+		return root, FormatBinary, err
+	case startsWithTag(data):
+		root, err := newXMLParser(data).parseDocument()
+		if _, notXML := err.(notXMLError); !notXML {
+			return root, FormatXML, err
+		}
+	}
+	p := newTextParser(data)
 	root, err := p.parseDocument()
-	if err != nil {
-		return nil, err
-	}
-	d.Format = p.format
-	if d.Format == FormatOpenStep {
-		// OpenStep property lists can only store strings, so numbers, booleans and dates are parsed out of them.
-		d.coerceStrings = true
-	}
-	return root, nil
+	return root, p.format, err
 }
 
 var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
 // XML is tried only for documents that start with '<': a text plist may hold XML tags inside its strings.
-func firstParser(r io.Reader) (Format, error) {
-	br := bufio.NewReaderSize(r, 512)
-
-	magic, err := br.Peek(len(binaryMagic))
-	if err != nil && !errors.Is(err, io.EOF) {
-		return 0, err
-	}
-	if bytes.Equal(magic, binaryMagic) {
-		return FormatBinary, nil
-	}
-
-	if bom, _ := br.Peek(len(utf8BOM)); bytes.Equal(bom, utf8BOM) {
-		_, _ = br.Discard(len(utf8BOM))
-	}
-	for {
-		c, err := br.ReadByte()
-		switch {
-		case errors.Is(err, io.EOF):
-			return FormatOpenStep, nil
-		case err != nil:
-			return 0, err
-		case c == ' ' || c == '\t' || c == '\r' || c == '\n':
-		case c == '<':
-			return FormatXML, nil
-		default:
-			return FormatOpenStep, nil
-		}
-	}
+func startsWithTag(data []byte) bool {
+	data = bytes.TrimLeft(bytes.TrimPrefix(data, utf8BOM), " \t\r\n")
+	return len(data) > 0 && data[0] == '<'
 }
 
-// NewDecoder returns a Decoder that reads a property list from r.
-// The stream must be seekable because detecting the format can take more than one pass over it.
-func NewDecoder(r io.ReadSeeker) *Decoder {
-	return &Decoder{reader: r}
-}
-
-// Unmarshal parses a property list document and stores the result in the value pointed to by v.
-// It returns the format of the document, which it detects from the document itself.
+// Unmarshal parses the property list in data and stores the result in the value pointed to by v.
+// It detects the format from the document itself; a Decoder reports which format it found.
 //
 // v must be a non-nil pointer. As an exception, a non-nil map can receive a dictionary.
 // Unmarshal returns an error if it has to store a value and v gives it no way to do so.
@@ -199,12 +152,9 @@ func NewDecoder(r io.ReadSeeker) *Decoder {
 // budget, which happens only when objects overlap, or if it expands to more values than the budget
 // once every reference to a shared object is followed. A binary property list that shares no
 // containers stays within the budget whatever its size.
-func Unmarshal(data []byte, v any) (format Format, err error) {
-	r := bytes.NewReader(data)
-	dec := NewDecoder(r)
-	err = dec.Decode(v)
-	format = dec.Format
-	return format, err
+func Unmarshal(data []byte, v any) error {
+	var d Decoder
+	return d.decode(data, v)
 }
 
 func settable(dst reflect.Value) reflect.Value {

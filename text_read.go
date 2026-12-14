@@ -10,7 +10,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"runtime"
 	"strconv"
 	"strings"
@@ -74,7 +73,7 @@ var base64Set = byteSet{
 }
 
 type textParser struct {
-	reader io.Reader
+	data   []byte
 	format Format
 
 	input string
@@ -84,9 +83,9 @@ type textParser struct {
 	depth int
 }
 
-func newTextParser(r io.Reader) *textParser {
+func newTextParser(data []byte) *textParser {
 	return &textParser{
-		reader: r,
+		data:   data,
 		format: FormatOpenStep,
 	}
 }
@@ -138,15 +137,11 @@ func (p *textParser) parseDocument() (root cfValue, parseError error) {
 		}
 	}()
 
-	buffer, err := io.ReadAll(p.reader)
+	input, err := decodeTextInput(p.data)
 	if err != nil {
 		panic(err)
 	}
-
-	p.input, err = decodeTextInput(buffer)
-	if err != nil {
-		panic(err)
-	}
+	p.input = input
 
 	value := p.parseValue()
 

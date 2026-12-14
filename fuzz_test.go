@@ -59,7 +59,7 @@ func fuzzUnmarshal(t *testing.T, data []byte) {
 		t.Skip()
 	}
 	for _, target := range fuzzDecodeTargets() {
-		_, _ = Unmarshal(data, target)
+		_ = Unmarshal(data, target)
 	}
 }
 
@@ -115,7 +115,7 @@ func FuzzReencode(f *testing.F) {
 			t.Skip()
 		}
 		var value any
-		if _, err := Unmarshal(data, &value); err != nil {
+		if err := Unmarshal(data, &value); err != nil {
 			t.Skip()
 		}
 		for _, format := range allFormats {

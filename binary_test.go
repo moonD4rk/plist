@@ -14,8 +14,7 @@ import (
 func TestBplistInt128(t *testing.T) {
 	bplist := []byte{0x62, 0x70, 0x6c, 0x69, 0x73, 0x74, 0x30, 0x30, 0x14, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x19}
 	expected := uint64(0x090a0b0c0d0e0f10)
-	buf := bytes.NewReader(bplist)
-	d := newBinaryParser(buf)
+	d := newBinaryParser(bplist)
 	pval, _ := d.parseDocument()
 	if pinteger, ok := pval.(*cfInteger); !ok || pinteger.value != expected {
 		t.Error("Expected", expected, "received", pval)
@@ -78,8 +77,7 @@ func TestBplistSignedIntValues(t *testing.T) {
 		math.MaxInt64,
 	}
 
-	buf := bytes.NewReader(bplist)
-	d := newBinaryParser(buf)
+	d := newBinaryParser(bplist)
 	pval, _ := d.parseDocument()
 	parsedValues := pval.(*cfArray).values
 	for i, cfv := range parsedValues {
@@ -153,8 +151,7 @@ func TestBplistNonPowerOfTwoOffsetIntSizes(t *testing.T) {
 		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x16,
 	}
 
-	buf := bytes.NewReader(bplist)
-	d := newBinaryParser(buf)
+	d := newBinaryParser(bplist)
 	_, err := d.parseDocument()
 	if err != nil {
 		t.Error("Unexpected error", err)
@@ -172,7 +169,7 @@ func TestBplistDecodedValuesDoNotShareMemory(t *testing.T) {
 		A []byte `plist:"a"`
 		B string `plist:"b"`
 	}
-	if _, err := Unmarshal(data, &out); err != nil {
+	if err := Unmarshal(data, &out); err != nil {
 		t.Fatal(err)
 	}
 
@@ -188,7 +185,7 @@ func TestBplistDecodedValuesDoNotShareMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 	var equal [][]byte
-	if _, err := Unmarshal(data, &equal); err != nil {
+	if err := Unmarshal(data, &equal); err != nil {
 		t.Fatal(err)
 	}
 	first, second := append(equal[0], 4), append(equal[1], 5)
@@ -209,7 +206,7 @@ func TestBplistDataWithEqualChecksums(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got [][]byte
-	if _, err := Unmarshal(data, &got); err != nil {
+	if err := Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -220,7 +217,7 @@ func TestBplistDataWithEqualChecksums(t *testing.T) {
 	if data, err = Marshal(second, FormatBinary); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Unmarshal(data, &root); err != nil {
+	if err := Unmarshal(data, &root); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(root, second) {
@@ -244,7 +241,7 @@ func TestBplistDatesOutsideUnixNanoRange(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got time.Time
-		if _, err := Unmarshal(data, &got); err != nil {
+		if err := Unmarshal(data, &got); err != nil {
 			t.Fatal(err)
 		}
 		if !got.Equal(want) {
@@ -270,7 +267,7 @@ func TestBplistRealsAreUniquedByBits(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out map[string][]any
-	if _, err := Unmarshal(data, &out); err != nil {
+	if err := Unmarshal(data, &out); err != nil {
 		t.Fatal(err)
 	}
 	got := out["reals"]

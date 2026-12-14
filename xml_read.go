@@ -1,11 +1,11 @@
 package plist
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"io"
 	"runtime"
 	"strconv"
 	"strings"
@@ -33,8 +33,8 @@ type xmlParser struct {
 	depth   int
 }
 
-func newXMLParser(r io.Reader) *xmlParser {
-	return &xmlParser{decoder: xml.NewDecoder(r)}
+func newXMLParser(data []byte) *xmlParser {
+	return &xmlParser{decoder: xml.NewDecoder(bytes.NewReader(data))}
 }
 
 func (p *xmlParser) parseDocument() (root cfValue, parseError error) {

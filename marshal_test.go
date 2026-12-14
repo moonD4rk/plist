@@ -133,7 +133,7 @@ func marshalThenUnmarshal(t *testing.T, value any, format Format, out any) {
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if _, err := Unmarshal(data, out); err != nil {
+	if err := Unmarshal(data, out); err != nil {
 		t.Fatalf("Unmarshal(%q): %v", data, err)
 	}
 }
@@ -266,7 +266,7 @@ func TestMarshalMutuallyEmbeddedStructs(t *testing.T) {
 	}
 
 	var back MutualB
-	if _, err := Unmarshal([]byte(`{A=a;B=b;}`), &back); err != nil {
+	if err := Unmarshal([]byte(`{A=a;B=b;}`), &back); err != nil {
 		t.Fatal(err)
 	}
 	if back.B != "b" || back.MutualA == nil || back.A != "a" {

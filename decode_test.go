@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func TestLaxDecode(t *testing.T) {
@@ -110,7 +112,7 @@ func TestDecode(t *testing.T) {
 				}
 				t.Run(fmt.String(), func(t *testing.T) {
 					val := reflect.New(expReflect.Type()).Interface()
-					_, err := Unmarshal(doc, val)
+					err := Unmarshal(doc, val)
 					if err != nil {
 						t.Error(err)
 					}
@@ -170,7 +172,7 @@ func TestFormatDetection(t *testing.T) {
 	}
 
 	for i, fmttest := range plists {
-		fmt, err := Unmarshal(fmttest.data, nil)
+		fmt, err := unmarshalFormat(fmttest.data, nil)
 		if fmt != fmttest.expectedFormat {
 			t.Errorf("plist %d: Wanted %s, received %s.", i, fmttest.expectedFormat.String(), fmt.String())
 		}
@@ -218,8 +220,7 @@ func ExampleDecoder_Decode() {
 }
 
 // chunkedReader returns at most n bytes per Read, modeling a streaming source
-// (socket, pipe, TLS/gzip boundary) that does not fill a 6-byte buffer in one
-// call. It supports the Seek(0,0) rewind the decoder uses for format sniffing.
+// (socket, pipe, TLS/gzip boundary) that does not fill a 6-byte buffer in one call.
 type chunkedReader struct {
 	data []byte
 	pos  int
@@ -242,11 +243,6 @@ func (r *chunkedReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-func (r *chunkedReader) Seek(offset int64, _ int) (int64, error) {
-	r.pos = int(offset)
-	return offset, nil
-}
-
 // A valid binary plist delivered through a reader that returns few bytes per
 // Read must still be detected as Binary, not misrouted to the text parser.
 func TestShortReadFormatDetection(t *testing.T) {
@@ -260,8 +256,8 @@ func TestShortReadFormatDetection(t *testing.T) {
 		if err := dec.Decode(&out); err != nil {
 			t.Fatalf("chunk=%d: decode failed: %v", chunk, err)
 		}
-		if dec.Format != FormatBinary {
-			t.Fatalf("chunk=%d: format=%v, want %v", chunk, dec.Format, FormatBinary)
+		if dec.Format() != FormatBinary {
+			t.Fatalf("chunk=%d: format=%v, want %v", chunk, dec.Format(), FormatBinary)
 		}
 		if out["hello"] != "world" {
 			t.Fatalf("chunk=%d: got %v, want map[hello:world]", chunk, out)
@@ -282,7 +278,7 @@ func TestTextDocumentHoldingXMLTags(t *testing.T) {
 	}
 	for _, tc := range tests {
 		var got map[string]string
-		format, err := Unmarshal([]byte(tc.document), &got)
+		format, err := unmarshalFormat([]byte(tc.document), &got)
 		if err != nil {
 			t.Errorf("%s: %v", tc.document, err)
 			continue
@@ -298,7 +294,7 @@ func TestXMLDocumentStart(t *testing.T) {
 
 	for _, prefix := range []string{"", " \t\r\n", "\xEF\xBB\xBF", "\xEF\xBB\xBF\n", xmlPreamble, "\xEF\xBB\xBF" + xmlPreamble, "<!-- c -->"} {
 		var got string
-		format, err := Unmarshal([]byte(prefix+document), &got)
+		format, err := unmarshalFormat([]byte(prefix+document), &got)
 		if err != nil || format != FormatXML || got != "x" {
 			t.Errorf("prefix %q: decoded %s %q with error %v, want XML \"x\"", prefix, format.String(), got, err)
 		}
@@ -306,77 +302,42 @@ func TestXMLDocumentStart(t *testing.T) {
 
 	for _, prefix := range []string{"x", "junk ", "{", "\x00"} {
 		var got any
-		if _, err := Unmarshal([]byte(prefix+document), &got); err == nil {
+		if err := Unmarshal([]byte(prefix+document), &got); err == nil {
 			t.Errorf("prefix %q: decoded %#v, want an error", prefix, got)
 		}
 	}
 }
 
-type seekFailer struct {
-	*bytes.Reader
-	seeks   int
-	failing int
-	err     error
-}
-
-func (r *seekFailer) Seek(offset int64, whence int) (int64, error) {
-	r.seeks++
-	if r.seeks == r.failing {
-		return 0, r.err
-	}
-	return r.Reader.Seek(offset, whence)
-}
-
-func TestDecodeReturnsSeekError(t *testing.T) {
-	want := errors.New("seek failed")
-	for failing := 1; failing <= 3; failing++ {
-		r := &seekFailer{Reader: bytes.NewReader([]byte(`<abab>`)), failing: failing, err: want}
-		var out any
-		if err := NewDecoder(r).Decode(&out); !errors.Is(err, want) {
-			t.Errorf("seek %d failing: Decode error = %v with value %#v, want %v", failing, err, out, want)
-		}
-	}
+func unmarshalFormat(data []byte, v any) (Format, error) {
+	dec := NewDecoder(bytes.NewReader(data))
+	err := dec.Decode(v)
+	return dec.Format(), err
 }
 
 type matchAnyError struct{}
 
-func (matchAnyError) Error() string { return "read failed" }
+func (matchAnyError) Error() string { return "match any" }
 func (matchAnyError) Is(error) bool { return true }
 
-// truncatingReader returns err once it has delivered n bytes. It has no ReadByte method, so xml.Decoder
-// reads it through a bufio.Reader.
-type truncatingReader struct {
-	r   *bytes.Reader
-	n   int64
-	err error
-}
-
-func (r *truncatingReader) Read(p []byte) (int, error) {
-	pos, _ := r.r.Seek(0, io.SeekCurrent)
-	if pos >= r.n {
-		return 0, r.err
-	}
-	if int64(len(p)) > r.n-pos {
-		p = p[:r.n-pos]
-	}
-	return r.r.Read(p)
-}
-
-func (r *truncatingReader) Seek(offset int64, whence int) (int64, error) {
-	return r.r.Seek(offset, whence)
-}
-
-func TestXMLReadErrorIsNotTakenForText(t *testing.T) {
-	document := []byte(`<plist><array><string>abc</string></array></plist>`)
-	r := &truncatingReader{r: bytes.NewReader(document), n: 10, err: matchAnyError{}}
-	var out any
-	err := NewDecoder(r).Decode(&out)
-	if want := "plist: error parsing XML property list: read failed"; err == nil || err.Error() != want {
-		t.Errorf("Decode error = %v, want %q", err, want)
+func TestDecodeReturnsReadError(t *testing.T) {
+	for _, want := range []error{errors.New("read failed"), matchAnyError{}} {
+		for _, r := range []io.Reader{
+			iotest.ErrReader(want),
+			io.MultiReader(strings.NewReader("<abab>"), iotest.ErrReader(want)),
+			io.MultiReader(strings.NewReader("<plist><array>"), iotest.ErrReader(want)),
+			io.MultiReader(strings.NewReader("bplist00"), iotest.ErrReader(want)),
+		} {
+			var out any
+			dec := NewDecoder(r)
+			// The message shows that the read error was not reported as a syntax error.
+			if err := dec.Decode(&out); err == nil || err.Error() != want.Error() || out != nil || dec.Format() != 0 {
+				t.Errorf("Decode = %v with value %#v and format %v, want %v and nothing decoded", err, out, dec.Format(), want)
+			}
+		}
 	}
 }
 
-func TestDecodeStartsAtBeginningOfStream(t *testing.T) {
+func TestDecodeReadsToEndOfStream(t *testing.T) {
 	want := map[string]int{"answer": 42}
 
 	for _, format := range allFormats {
@@ -385,21 +346,33 @@ func TestDecodeStartsAtBeginningOfStream(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r := bytes.NewReader(data)
-			if _, err := r.Seek(5, io.SeekStart); err != nil {
+			r := bytes.NewReader(append([]byte("junk"), data...))
+			if _, err := r.Seek(4, io.SeekStart); err != nil {
 				t.Fatal(err)
 			}
 
 			dec := NewDecoder(r)
-			for attempt := 1; attempt <= 2; attempt++ {
-				var got map[string]int
-				if err := dec.Decode(&got); err != nil {
-					t.Fatalf("Decode %d: %v", attempt, err)
-				}
-				if dec.Format != format || !reflect.DeepEqual(got, want) {
-					t.Fatalf("Decode %d: decoded %s %v, want %s %v", attempt, dec.Format.String(), got, format.String(), want)
-				}
+			var got map[string]int
+			if err := dec.Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			if dec.Format() != format || !reflect.DeepEqual(got, want) {
+				t.Fatalf("decoded %v %v, want %v %v", dec.Format(), got, format, want)
+			}
+			if err := dec.Decode(&got); !errors.Is(err, io.EOF) {
+				t.Fatalf("second Decode: %v, want io.EOF", err)
+			}
+			if dec.Format() != format {
+				t.Fatalf("Format after io.EOF: %v, want %v", dec.Format(), format)
 			}
 		})
+	}
+}
+
+func TestDecodeEmptyStream(t *testing.T) {
+	var got any
+	dec := NewDecoder(strings.NewReader(""))
+	if err := dec.Decode(&got); !errors.Is(err, io.EOF) || got != nil || dec.Format() != 0 {
+		t.Errorf("Decode = %v with value %#v and format %v, want io.EOF", err, got, dec.Format())
 	}
 }

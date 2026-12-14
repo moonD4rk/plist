@@ -86,7 +86,7 @@ func TestTextArrayKeepsEmptyStrings(t *testing.T) {
 	}
 	for document, want := range documents {
 		var got []string
-		if _, err := Unmarshal([]byte(document), &got); err != nil {
+		if err := Unmarshal([]byte(document), &got); err != nil {
 			t.Fatalf("%s: %v", document, err)
 		}
 		if !reflect.DeepEqual(got, want) {
@@ -109,7 +109,7 @@ func TestTextQuotedStringEscapes(t *testing.T) {
 	want := "a\nb\t\"c\"\\dAAAe"
 
 	var got string
-	if _, err := Unmarshal([]byte(document), &got); err != nil {
+	if err := Unmarshal([]byte(document), &got); err != nil {
 		t.Fatal(err)
 	}
 	if got != want {

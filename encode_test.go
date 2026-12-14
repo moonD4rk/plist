@@ -185,7 +185,7 @@ func TestAstralRuneMarshal(t *testing.T) {
 				t.Fatalf("Marshal(%s): %v", f.String(), err)
 			}
 			var out map[string]string
-			if _, err := Unmarshal(b, &out); err != nil {
+			if err := Unmarshal(b, &out); err != nil {
 				t.Fatalf("Unmarshal(%s): %v", f.String(), err)
 			}
 			if out["e"] != value {
@@ -208,7 +208,7 @@ func TestAstralRuneMarshal(t *testing.T) {
 				t.Fatalf("Marshal(%s): %v", f.String(), err)
 			}
 			var out map[string]string
-			if _, err := Unmarshal(b, &out); err != nil {
+			if err := Unmarshal(b, &out); err != nil {
 				t.Fatalf("Unmarshal(%s): %v", f.String(), err)
 			}
 			if out["e"] == value {

@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"runtime"
 	"strings"
@@ -56,7 +55,6 @@ type valueShape struct {
 }
 
 type binaryParser struct {
-	reader io.Reader
 	buffer []byte
 
 	trailer      binaryTrailer
@@ -116,12 +114,6 @@ func (p *binaryParser) parseDocument() (root cfValue, parseError error) {
 			parseError = syntaxError{"binary", err}
 		}
 	}()
-
-	buf, err := io.ReadAll(p.reader)
-	if err != nil {
-		panic(err)
-	}
-	p.buffer = buf
 
 	if len(p.buffer) < binaryHeaderSize+binaryTrailerSize {
 		panic(errors.New("not enough data"))
@@ -440,6 +432,6 @@ func (p *binaryParser) readArray(off uint64) (*cfArray, valueShape) {
 	return &cfArray{objects}, shape
 }
 
-func newBinaryParser(r io.Reader) *binaryParser {
-	return &binaryParser{reader: r}
+func newBinaryParser(data []byte) *binaryParser {
+	return &binaryParser{buffer: data}
 }

@@ -1,7 +1,6 @@
 package plist
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"testing"
@@ -37,8 +36,7 @@ var InvalidXMLPlists = []struct {
 func TestVariousIllegalXMLPlists(t *testing.T) {
 	for i, tc := range InvalidXMLPlists {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.Name), func(t *testing.T) {
-			buf := bytes.NewReader([]byte(tc.Data))
-			d := newXMLParser(buf)
+			d := newXMLParser([]byte(tc.Data))
 			_, err := d.parseDocument()
 			if err == nil {
 				t.Errorf("expected error for invalid plist %q, got nil", tc.Data)
@@ -84,7 +82,7 @@ func TestXMLEmptyData(t *testing.T) {
 	}
 
 	var back record
-	if _, err := Unmarshal(data, &back); err != nil {
+	if err := Unmarshal(data, &back); err != nil {
 		t.Fatal(err)
 	}
 	if back.Empty == nil || len(back.Empty) != 0 || len(back.Nil) != 0 {
