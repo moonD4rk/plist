@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// A Decoder reads property lists from an input stream.
+// A Decoder reads a property list from an input stream.
 type Decoder struct {
 	reader        io.Reader
 	format        Format
@@ -24,12 +24,13 @@ func NewDecoder(r io.Reader) *Decoder {
 	return &Decoder{reader: r}
 }
 
-// Decode reads r from its current position to its end, parses what it read as one property list
-// and stores the result in the value pointed to by v, following the rules of Unmarshal.
-// If r holds no more input, Decode returns io.EOF.
+// Decode reads the input stream from its current position to its end, parses what it read as one
+// property list and stores the result in the value pointed to by v, following the rules of Unmarshal.
+// If the stream holds no more input, Decode returns io.EOF.
 //
 // Decode holds the whole document in memory while it parses it. To read a property list that is
-// part of a larger stream, limit r to that part, as io.LimitReader and io.SectionReader do.
+// part of a larger stream, give NewDecoder a reader limited to that part, as io.LimitReader and
+// io.SectionReader are.
 func (d *Decoder) Decode(v any) error {
 	data, err := io.ReadAll(d.reader)
 	if err != nil {
