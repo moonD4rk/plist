@@ -283,3 +283,27 @@ func TestUnmarshalNumberOutOfRange(t *testing.T) {
 		t.Errorf("OpenStep 128 into int8: got %d with error %v, want an error", coerced.I8, err)
 	}
 }
+
+func TestUnmarshalReplacesSlice(t *testing.T) {
+	backing := []string{"old0", "old1", "old2", "old3"}
+	got := backing[:1]
+	document := xmlPreamble + `<plist version="1.0"><array><string>a</string><string>b</string></array></plist>`
+	if err := Unmarshal([]byte(document), &got); err != nil || !reflect.DeepEqual(got, []string{"a", "b"}) {
+		t.Errorf("decoded %q with error %v, want [a b]", got, err)
+	}
+	if !reflect.DeepEqual(backing, []string{"old0", "old1", "old2", "old3"}) {
+		t.Errorf("the old backing array changed to %q", backing)
+	}
+
+	type pair struct{ A, B int }
+	pairs := []pair{{1, 2}}
+	document = xmlPreamble + `<plist version="1.0"><array><dict><key>A</key><integer>5</integer></dict></array></plist>`
+	if err := Unmarshal([]byte(document), &pairs); err != nil || !reflect.DeepEqual(pairs, []pair{{5, 0}}) {
+		t.Errorf("decoded %+v with error %v, want [{5 0}]", pairs, err)
+	}
+
+	var empty []int
+	if err := Unmarshal([]byte(xmlPreamble+`<plist version="1.0"><array/></plist>`), &empty); err != nil || empty == nil || len(empty) != 0 {
+		t.Errorf("empty array decoded as %#v with error %v, want an empty slice that is not nil", empty, err)
+	}
+}

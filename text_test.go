@@ -81,8 +81,8 @@ func TestTextArrayKeepsEmptyStrings(t *testing.T) {
 		`("")`:       {""},
 		`("", "")`:   {"", ""},
 		`(a,"",b,)`:  {"a", "", "b"},
-		`()`:         nil,
-		`(,)`:        nil,
+		`()`:         {},
+		`(,)`:        {},
 	}
 	for document, want := range documents {
 		var got []string

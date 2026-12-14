@@ -110,8 +110,9 @@ func startsWithTag(data []byte) bool {
 //   - A dictionary is stored in a struct or in a map whose key type is a string type. Keys are matched
 //     to struct fields by the names Marshal would write, case-sensitively, and a key without a field
 //     is ignored. Entries are added to a map that already has some.
-//   - An array is stored in a slice or an array. Its elements are appended to the slice. An array
-//     that is too short for them is an error; one that is longer keeps its remaining elements.
+//   - An array is stored in a slice or an array. The slice is replaced by a new one that holds just
+//     its elements, so an empty array gives an empty slice that is not nil. An array that is too short
+//     for them is an error; one that is longer keeps its remaining elements.
 //   - Data is stored in a slice or an array of bytes. A binary property list can store equal data
 //     once and refer to it from several places; the slices decoded from it then share memory, so
 //     copy such a slice before changing its bytes.
@@ -389,44 +390,22 @@ func storeInteger(dst reflect.Value, negative bool, n uint64, err error) {
 }
 
 func (d *Decoder) unmarshalArray(a *cfArray, dst reflect.Value) {
-	var n int
 	switch dst.Kind() {
 	case reflect.Slice:
-		// reflect.Value.Grow would not do: it carries the elements between len and cap over to the new array.
-		n = dst.Len()
-		total := n + len(a.values)
-		if total > settable(dst).Cap() {
-			capacity := dst.Cap()
-			for capacity < total {
-				capacity = growSliceCap(capacity)
-			}
-			grown := reflect.MakeSlice(dst.Type(), n, capacity)
-			reflect.Copy(grown, dst)
-			dst.Set(grown)
+		slice := reflect.MakeSlice(settable(dst).Type(), len(a.values), len(a.values))
+		for i, value := range a.values {
+			d.unmarshal(value, slice.Index(i))
 		}
-		dst.SetLen(total)
+		dst.Set(slice)
 	case reflect.Array:
-		if len(a.values) > dst.Cap() {
-			panic(fmt.Errorf("plist: attempted to unmarshal %d values into an array of size %d", len(a.values), dst.Cap()))
+		if len(a.values) > dst.Len() {
+			panic(fmt.Errorf("plist: attempted to unmarshal %d values into an array of size %d", len(a.values), dst.Len()))
+		}
+		for i, value := range a.values {
+			d.unmarshal(value, dst.Index(i))
 		}
 	default:
 		panic(&UnmarshalTypeError{Value: a.typeName(), Type: dst.Type()})
-	}
-
-	for _, value := range a.values {
-		d.unmarshal(value, dst.Index(n))
-		n++
-	}
-}
-
-func growSliceCap(c int) int {
-	switch {
-	case c == 0:
-		return 4
-	case c < 1024:
-		return c * 2 // Double for small slices
-	default:
-		return c + c/4 // Increase by 25% for large slices
 	}
 }
 
