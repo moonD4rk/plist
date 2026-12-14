@@ -38,6 +38,9 @@ func (f Format) String() string {
 // with the single key CF$UID, and Unmarshal reads such a dictionary back as a UID.
 //
 // When decoding, a UID may be stored in an integer type and an integer in a UID.
+//
+// CoreFoundation keeps a UID in 32 bits. A larger one cannot be encoded, a document that holds one is
+// malformed, and a larger integer cannot be decoded into a UID.
 type UID uint64
 
 // Marshaler is the interface implemented by types that can marshal themselves into valid

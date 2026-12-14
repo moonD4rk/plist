@@ -417,7 +417,7 @@ func storeInteger(dst reflect.Value, negative bool, n uint64, err error) {
 		}
 		settable(dst).SetInt(int64(n))
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		if negative || dst.OverflowUint(n) {
+		if negative || dst.OverflowUint(n) || dst.Type() == uidType && n > math.MaxUint32 {
 			panic(plistError{err})
 		}
 		settable(dst).SetUint(n)

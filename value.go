@@ -1,6 +1,8 @@
 package plist
 
 import (
+	"errors"
+	"math"
 	"sort"
 	"strconv"
 	"time"
@@ -9,6 +11,9 @@ import (
 // magic value used in the non-binary encoding of UIDs
 // (stored as a dictionary mapping CF$UID->integer)
 const cfUIDMagic = "CF$UID"
+
+// CoreFoundation keeps a UID in 32 bits.
+var errUIDRange = errors.New("UID does not fit in 32 bits")
 
 type cfValue interface {
 	typeName() string
@@ -44,6 +49,9 @@ func (d *cfDict) sort() {
 func (d *cfDict) maybeUID() cfValue {
 	if len(d.keys) == 1 && d.keys[0] == cfUIDMagic {
 		if integer, ok := d.values[0].(*cfInteger); ok {
+			if integer.signed && int64(integer.value) < 0 || integer.value > math.MaxUint32 {
+				panic(errUIDRange)
+			}
 			return cfUID(integer.value)
 		}
 	}
@@ -54,7 +62,7 @@ func (d *cfDict) maybeUID() cfValue {
 func (d *cfDict) stringUID() (cfUID, bool) {
 	if len(d.keys) == 1 && d.keys[0] == cfUIDMagic {
 		if text, ok := d.values[0].(cfString); ok {
-			n, err := strconv.ParseUint(string(text), 10, 64)
+			n, err := strconv.ParseUint(string(text), 10, 32)
 			return cfUID(n), err == nil
 		}
 	}

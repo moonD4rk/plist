@@ -3,6 +3,7 @@ package plist
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"math"
@@ -295,4 +296,69 @@ func realBits(v any) string {
 		return realBits(v.value)
 	}
 	return fmt.Sprintf("%T", v)
+}
+
+func singleObjectBplist(object ...byte) []byte {
+	return assembleBplist([][]byte{object}, []int{0})
+}
+
+func TestUIDRange(t *testing.T) {
+	valid := map[string][]byte{
+		"1 byte":                    singleObjectBplist(markerUID, 7),
+		"4 bytes":                   singleObjectBplist(markerUID|3, 0xFF, 0xFF, 0xFF, 0xFF),
+		"8 bytes":                   singleObjectBplist(markerUID|7, 0, 0, 0, 0, 0, 0, 0, 7),
+		"16 bytes":                  singleObjectBplist(markerUID|15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7),
+		"XML":                       []byte("<plist><dict><key>CF$UID</key><integer>4294967295</integer></dict></plist>"),
+		"GNUstep":                   []byte("{CF$UID = <*I4294967295>;}"),
+		"OpenStep":                  []byte("{CF$UID = 4294967295;}"),
+		"XML integer into a UID":    []byte("<plist><integer>4294967295</integer></plist>"),
+		"binary integer into a UID": singleObjectBplist(markerInt|2, 0xFF, 0xFF, 0xFF, 0xFF),
+	}
+	for name, document := range valid {
+		var got UID
+		if err := Unmarshal(document, &got); err != nil || got == 0 {
+			t.Errorf("%s: decoded %d with error %v", name, got, err)
+		}
+	}
+
+	malformed := map[string][]byte{
+		"5 bytes":           singleObjectBplist(markerUID|7, 0, 0, 0, 1, 0, 0, 0, 0),
+		"high half":         singleObjectBplist(markerUID|15, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 7),
+		"XML, 33 bits":      []byte("<plist><dict><key>CF$UID</key><integer>4294967296</integer></dict></plist>"),
+		"XML, negative":     []byte("<plist><dict><key>CF$UID</key><integer>-1</integer></dict></plist>"),
+		"GNUstep, 33 bits":  []byte("{CF$UID = <*I4294967296>;}"),
+		"GNUstep, negative": []byte("{CF$UID = <*I-1>;}"),
+	}
+	for name, document := range malformed {
+		var got any
+		err := Unmarshal(document, &got)
+		var syntaxErr *SyntaxError
+		if !errors.As(err, &syntaxErr) || !errors.Is(err, errUIDRange) {
+			t.Errorf("%s: decoded %v with error %v, want a syntax error for the UID", name, got, err)
+		}
+	}
+
+	// In OpenStep the number is a string, and the dictionary can be the caller's own.
+	var kept any
+	if err := Unmarshal([]byte("{CF$UID = 4294967296;}"), &kept); err != nil || !reflect.DeepEqual(kept, map[string]any{"CF$UID": "4294967296"}) {
+		t.Errorf("OpenStep dictionary with a large number: decoded %#v with error %v", kept, err)
+	}
+
+	for _, document := range []string{"<plist><integer>4294967296</integer></plist>", "<plist><integer>-1</integer></plist>"} {
+		var typeErr *UnmarshalTypeError
+		if err := Unmarshal([]byte(document), new(UID)); !errors.As(err, &typeErr) {
+			t.Errorf("%s into a UID: error %v, want an UnmarshalTypeError", document, err)
+		}
+	}
+
+	for _, format := range allFormats {
+		if _, err := Marshal(UID(math.MaxUint32), format); err != nil {
+			t.Errorf("%s: largest UID: %v", format, err)
+		}
+		for _, value := range []any{UID(math.MaxUint32 + 1), []UID{1 << 40}, struct{ U UID }{math.MaxUint64}} {
+			if data, err := Marshal(value, format); !errors.Is(err, errUIDRange) {
+				t.Errorf("%s: Marshal(%v) = %q with error %v, want %v", format, value, data, err, errUIDRange)
+			}
+		}
+	}
 }

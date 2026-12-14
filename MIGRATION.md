@@ -142,6 +142,14 @@ These documents are now a `*SyntaxError`, as they are for CoreFoundation and for
 
 A panic in an `UnmarshalPlist` or `UnmarshalText` method, or in the `io.Reader` of a `Decoder`, is not recovered. v1 returned a panic that held an `error` as the error of `Unmarshal` or `Decode`.
 
+### UIDs
+
+CoreFoundation keeps a UID in 32 bits, and v2 holds every format to that:
+
+- A binary UID above `math.MaxUint32` is a `*SyntaxError`, and so is a `CF$UID` dictionary in an XML or GNUstep document whose integer is negative or above that. v1 returned them as they were, where `plutil` rejects the binary file and reads `-1` as 4294967295 and 4294967296 as 0.
+- An integer outside that range decoded into a `UID` is an `*UnmarshalTypeError`.
+- `Marshal` returns an error for a `UID` above `math.MaxUint32`. v1 wrote it: `plutil` rejects the binary file, and reads another number from the XML one.
+
 ## Encoding
 
 ### nil values

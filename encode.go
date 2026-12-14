@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"reflect"
 	"time"
 )
@@ -80,7 +81,7 @@ func (e *Encoder) Encode(v any) (err error) {
 // \U escapes of UTF-16 code units, two for a rune above U+FFFF.
 // The XML format replaces characters that XML cannot represent with U+FFFD.
 //
-// time.Time values are encoded as dates and UID values as UIDs. A struct that embeds a time.Time is not a
+// time.Time values are encoded as dates and UID values as UIDs. A UID above math.MaxUint32 is an error. A struct that embeds a time.Time is not a
 // time.Time: it is encoded as the string its promoted MarshalText method returns, and a date cannot be
 // decoded into it.
 //
@@ -265,6 +266,9 @@ func (e *Encoder) marshal(val reflect.Value) cfValue {
 	typ := val.Type()
 
 	if typ == uidType {
+		if val.Uint() > math.MaxUint32 {
+			panic(plistError{fmt.Errorf("plist: cannot encode UID %d: %w", val.Uint(), errUIDRange)})
+		}
 		return cfUID(val.Uint())
 	}
 

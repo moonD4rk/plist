@@ -304,7 +304,10 @@ func (p *binaryParser) readScalar(off uint64) cfValue {
 	case markerUTF16:
 		return cfString(p.readUTF16(off))
 	case markerUID: // Somehow different than int: low half is nbytes - 1 instead of log2(nbytes)
-		lo, _, _ := p.readSizedInt(off+1, int(marker&0xF)+1)
+		lo, hi, _ := p.readSizedInt(off+1, int(marker&0xF)+1)
+		if hi != 0 || lo > math.MaxUint32 {
+			panic(errUIDRange)
+		}
 		return cfUID(lo)
 	}
 	panic(fmt.Errorf("unexpected atom 0x%2.02x at offset 0x%x", marker, off))
