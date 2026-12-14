@@ -266,11 +266,12 @@ func TestBplistRealsAreUniquedByBits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out map[string][]any
-	if err := Unmarshal(data, &out); err != nil {
+	// Decoding into any gives float64 for both widths, so the parser's own values are checked.
+	root, err := newBinaryParser(data).parseDocument()
+	if err != nil {
 		t.Fatal(err)
 	}
-	got := out["reals"]
+	got := root.(*cfDict).values[0].(*cfArray).values
 	if len(got) != len(want) {
 		t.Fatalf("decoded %d reals, want %d", len(got), len(want))
 	}
@@ -287,6 +288,11 @@ func realBits(v any) string {
 		return fmt.Sprintf("float64 %016x", math.Float64bits(v))
 	case float32:
 		return fmt.Sprintf("float32 %08x", math.Float32bits(v))
+	case *cfReal:
+		if v.is32 {
+			return realBits(float32(v.value))
+		}
+		return realBits(v.value)
 	}
 	return fmt.Sprintf("%T", v)
 }

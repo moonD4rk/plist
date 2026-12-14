@@ -1,6 +1,7 @@
 package plist
 
 import (
+	"math"
 	"reflect"
 	"sync"
 	"testing"
@@ -225,5 +226,18 @@ func TestUnmarshalCallbackFromGoroutines(t *testing.T) {
 	}
 	if got.first != "s" || got.second != "s" {
 		t.Errorf("decoded %q and %q, want \"s\" twice", got.first, got.second)
+	}
+}
+
+func TestUnmarshalNumbersIntoAny(t *testing.T) {
+	document := xmlPreamble + `<plist version="1.0"><array><integer>1</integer><integer>-1</integer>` +
+		`<integer>9223372036854775807</integer><integer>9223372036854775808</integer><real>1.5</real></array></plist>`
+	var got any
+	if err := Unmarshal([]byte(document), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []any{int64(1), int64(-1), int64(math.MaxInt64), uint64(math.MaxInt64 + 1), 1.5}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("decoded %#v, want %#v", got, want)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"reflect"
 	"runtime"
 	"strconv"
@@ -122,8 +123,8 @@ func startsWithTag(data []byte) bool {
 // of the following:
 //
 //	string, bool
-//	uint64, or int64 for negative integers
-//	float64, or float32 for the 32-bit reals of binary property lists
+//	int64, or uint64 for integers above math.MaxInt64
+//	float64
 //	time.Time, for dates
 //	plist.UID for "CoreFoundation Keyed Archiver UIDs" (convertible to uint64)
 //	[]byte, for plist data
@@ -471,14 +472,11 @@ func (d *Decoder) valueInterface(src cfValue) any {
 	case cfString:
 		return string(src)
 	case *cfInteger:
-		if src.signed {
+		if src.signed || src.value <= math.MaxInt64 {
 			return int64(src.value)
 		}
 		return src.value
 	case *cfReal:
-		if src.is32 {
-			return float32(src.value)
-		}
 		return src.value
 	case cfBool:
 		return bool(src)
