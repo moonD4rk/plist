@@ -264,9 +264,8 @@ func (p *textParser) parseOctalDigits(maxDigits int) uint64 {
 	return value
 }
 
-func (p *textParser) parseHexDigits(maxDigits int) uint64 {
-	var value uint64
-	for i := 0; i < maxDigits; i++ {
+func (p *textParser) parseHexDigits(maxDigits int) (value uint64, digits int) {
+	for ; digits < maxDigits; digits++ {
 		digit, ok := hexDigit(p.next())
 		if !ok {
 			p.backup()
@@ -274,7 +273,7 @@ func (p *textParser) parseHexDigits(maxDigits int) uint64 {
 		}
 		value = value<<4 | digit
 	}
-	return value
+	return value, digits
 }
 
 // parseEscape reads an escape sequence after its backslash.
@@ -300,7 +299,8 @@ func (p *textParser) parseEscape() string {
 	case '"':
 		s = `"`
 	case 'x': // This is our extension.
-		s = string(rune(p.parseHexDigits(2)))
+		value, _ := p.parseHexDigits(2)
+		s = string(rune(value))
 	case 'u', 'U': // 'u' is a GNUstep extension.
 		s = string(p.parseUnicodeEscape())
 	case '0', '1', '2', '3', '4', '5', '6', '7':
@@ -315,17 +315,22 @@ func (p *textParser) parseEscape() string {
 	return s
 }
 
-// parseUnicodeEscape reads the digits of a \U escape, which name a UTF-16 code unit, and the low surrogate
-// escape that must follow a high one.
+// parseUnicodeEscape reads the one to four digits of a \U escape, which name a UTF-16 code unit, and the
+// low surrogate escape that must follow a high one.
 func (p *textParser) parseUnicodeEscape() rune {
-	r := rune(p.parseHexDigits(4))
+	unit, digits := p.parseHexDigits(4)
+	if digits == 0 {
+		p.failf("missing hex digits in \\U escape")
+	}
+	r := rune(unit)
 	if !utf16.IsSurrogate(r) {
 		return r
 	}
 	start := p.pos
 	if p.next() == '\\' {
 		if u := p.next(); u == 'U' || u == 'u' {
-			if pair := utf16.DecodeRune(r, rune(p.parseHexDigits(4))); pair != unicode.ReplacementChar {
+			low, _ := p.parseHexDigits(4)
+			if pair := utf16.DecodeRune(r, rune(low)); pair != unicode.ReplacementChar {
 				return pair
 			}
 		}

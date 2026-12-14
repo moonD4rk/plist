@@ -232,3 +232,20 @@ func TestTextDataWhiteSpace(t *testing.T) {
 		}
 	}
 }
+
+func TestTextUnicodeEscapeDigits(t *testing.T) {
+	documents := map[string]string{
+		`"\U4"`:     "\x04",
+		`"\U41"`:    "A",
+		`"\U041"`:   "A",
+		`"\U0041"`:  "A",
+		`"\U00411"`: "A1",
+		`"\U41g"`:   "Ag",
+	}
+	for document, want := range documents {
+		var got string
+		if err := Unmarshal([]byte(document), &got); err != nil || got != want {
+			t.Errorf("Unmarshal(%s) = %q with error %v, want %q", document, got, err, want)
+		}
+	}
+}

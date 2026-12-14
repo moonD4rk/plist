@@ -58,6 +58,8 @@ var InvalidTextPlists = []struct {
 	{"Backspace before the document", "\b(a)"},
 	{"White space inside a byte of data", "<0 a>"},
 	{"Line break inside a byte of data", "<0a0\nb>"},
+	{"Unicode escape without digits", `("\Uzz")`},
+	{"Unicode escape at the end of a string", `("\U")`},
 	{"Array without commas", "(a b)"},
 	{"Array that starts with a comma", "(,a)"},
 	{"Array with two commas in a row", "(a,,b)"},
