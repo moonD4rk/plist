@@ -164,14 +164,20 @@ That there are limits is part of the API. The two numbers are not, and may chang
 
 ## Differences from CoreFoundation
 
-The package aims to read a document the way CoreFoundation does, which `plutil` shows, and GNUstep text the way GNUstep does. Where the two cannot agree it rejects the document. These differences are known:
+The package aims to read a document the way CoreFoundation does, which `plutil` shows, and GNUstep text the way GNUstep does. These differences are known:
 
-- **Read differently.** A carriage return written as such in an XML string is read as a line feed, because `encoding/xml` normalizes line ends; CoreFoundation keeps it. Written as `&#13;`, which is how `Marshal` writes it, both keep it.
+- **Read differently.**
+  - A carriage return written as such in an XML string is read as a line feed, because `encoding/xml` normalizes line ends; CoreFoundation keeps it. Written as `&#13;`, which is how `Marshal` writes it, both keep it.
+  - A dictionary `{CF$UID = 5;}` in an OpenStep document is a `UID`, so that a UID written as text reads back as one; `plutil` reads a dictionary.
+  - An XML dictionary whose only key is `CF$UID` stays a dictionary if its value is a `<real>`; `plutil` reads a UID.
 - **Rejected here, read by `plutil`.**
-  - XML: a control character in a string, an encoding other than UTF-8 or `version="1.1"` in the XML declaration, UTF-16, an attribute value without quotes, and `--` inside a comment.
+  - XML: a control character in a string, an encoding other than UTF-8 or `version="1.1"` in the XML declaration, UTF-16, an attribute value without quotes, `--` inside a comment, and a `<key>` element outside a dictionary.
   - XML values: an integer with a plus sign or white space around it, a real with white space around it or outside the range of a `float64`, base64 data with stray characters or without padding, and a date with a year of more than four digits or a field out of range, such as January 32.
   - Text: strings in single quotes, a block comment that is not closed, UTF-32, and a document whose first key starts with `bplist`.
   - Any format: arrays and dictionaries nested more than 128 deep, where `plutil` reads about 512.
+- **Read here, rejected by `plutil`.**
+  - Kept on purpose: a text string without quotes that holds one of `! # % & * + ? @ ^ | ~`, which GNUstep allows, and an empty XML `<data/>` element, which v1 wrote up to v1.2.2.
+  - May be rejected by a later release: text in UTF-16 without a byte order mark; in XML, CDATA inside `<integer>`, `<date>` or `<data>`, a character reference to a surrogate such as `&#xD800;` (read as U+FFFD), an XML declaration with an empty encoding, and a markup declaration other than `<!DOCTYPE>` before the root element; in a binary document, an entry of the offset table that no object refers to and that points past the objects.
 - **Not written here, written by `plutil`.** A string with a control character that XML cannot represent, such as U+0001, is an error when encoding to XML; `plutil` writes the character as it is. The binary and text formats hold such strings.
 - **OpenStep strings as other types.** An OpenStep document holds only strings. One is parsed as a boolean by `strconv.ParseBool`, so `YES` and `NO` are not booleans, and as an integer in decimal only.
 

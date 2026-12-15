@@ -20,4 +20,10 @@
 // for every value that reaches them, which in a binary property list includes every reference to a
 // shared value.
 // A panic in a method of the caller's types, or in the caller's io.Reader or io.Writer, is not recovered.
+//
+// # Differences from CoreFoundation
+//
+// The package aims to read a document the way CoreFoundation does, which plutil shows, and GNUstep
+// text the way GNUstep does. The README lists the known differences, and says which of the documents
+// that are read today a later release may reject.
 package plist
