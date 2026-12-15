@@ -1,21 +1,24 @@
 # plist - A pure Go property list transcoder
 
-[![Tests](https://github.com/moonD4rk/plist/actions/workflows/test.yml/badge.svg)](https://github.com/moonD4rk/plist/actions/workflows/test.yml)
-[![Lint](https://github.com/moonD4rk/plist/actions/workflows/lint.yml/badge.svg)](https://github.com/moonD4rk/plist/actions/workflows/lint.yml)
-[![Go Reference](https://pkg.go.dev/badge/github.com/moond4rk/plist.svg)](https://pkg.go.dev/github.com/moond4rk/plist)
-[![Go Report Card](https://goreportcard.com/badge/github.com/moond4rk/plist)](https://goreportcard.com/report/github.com/moond4rk/plist)
+[![Tests](https://github.com/moonD4rk/plist/actions/workflows/test.yml/badge.svg)](https://github.com/moonD4rk/plist/actions/workflows/test.yml) [![Lint](https://github.com/moonD4rk/plist/actions/workflows/lint.yml/badge.svg)](https://github.com/moonD4rk/plist/actions/workflows/lint.yml) [![Go Reference](https://pkg.go.dev/badge/github.com/moond4rk/plist/v2.svg)](https://pkg.go.dev/github.com/moond4rk/plist/v2) [![Go Report Card](https://goreportcard.com/badge/github.com/moond4rk/plist/v2)](https://goreportcard.com/report/github.com/moond4rk/plist/v2)
 
 A modern Go library for encoding and decoding Apple property list files.
 
 This is a modernized fork of [howett.net/plist](https://pkg.go.dev/howett.net/plist), updated for idiomatic Go 1.20+ development. See [Changes from upstream](#changes-from-upstream) for details.
 
-> **This branch is v2, which is in development.** It has no release yet. Its API is complete but may still change before `v2.0.0`; [MIGRATION.md](MIGRATION.md) lists the changes from v1. The released line is v1: `go get github.com/moond4rk/plist` installs it, and it is maintained on the [`v1` branch](https://github.com/moonD4rk/plist/tree/v1). The badges for the Go reference and the report card still point at v1.
+> **v2 is the current version.** [MIGRATION.md](MIGRATION.md) lists every change from v1. v1 stays available as `github.com/moond4rk/plist`, on the [`v1` branch](https://github.com/moonD4rk/plist/tree/v1), and receives security fixes only.
 
 ## Install
 
 ```
 go get github.com/moond4rk/plist/v2
 ```
+
+```go
+import "github.com/moond4rk/plist/v2"
+```
+
+The package name is `plist`.
 
 ## Features
 
@@ -24,6 +27,7 @@ go get github.com/moond4rk/plist/v2
 - Automatic format detection on decode
 - Struct tags (`plist:"name,omitempty"`) for field customization
 - Custom marshaler/unmarshaler interfaces
+- Meant for untrusted input: no panics, and work bounded by the size of the input
 - Zero third-party dependencies
 
 ## Usage
@@ -105,12 +109,12 @@ err := encoder.Encode(value)
 
 ## Supported formats
 
-| Constant | Format | Description |
-|----------|--------|-------------|
-| `FormatXML` | Apple XML | Standard `.plist` files used by macOS/iOS |
-| `FormatBinary` | Apple Binary | Compact binary representation (`bplist00`) |
-| `FormatOpenStep` | OpenStep | Legacy NeXTSTEP text format |
-| `FormatGNUstep` | GNUstep | Extended ASCII format with typed values |
+| Constant         | Format       | Description                                |
+| ---------------- | ------------ | ------------------------------------------ |
+| `FormatXML`      | Apple XML    | Standard `.plist` files used by macOS/iOS  |
+| `FormatBinary`   | Apple Binary | Compact binary representation (`bplist00`) |
+| `FormatOpenStep` | OpenStep     | Legacy NeXTSTEP text format                |
+| `FormatGNUstep`  | GNUstep      | Extended ASCII format with typed values    |
 
 ## Struct tags
 
