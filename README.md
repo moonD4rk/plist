@@ -1,6 +1,6 @@
 # plist - A pure Go property list transcoder
 
-[![Tests](https://github.com/moonD4rk/plist/actions/workflows/test.yml/badge.svg)](https://github.com/moonD4rk/plist/actions/workflows/test.yml) [![Lint](https://github.com/moonD4rk/plist/actions/workflows/lint.yml/badge.svg)](https://github.com/moonD4rk/plist/actions/workflows/lint.yml) [![Go Reference](https://pkg.go.dev/badge/github.com/moond4rk/plist/v2.svg)](https://pkg.go.dev/github.com/moond4rk/plist/v2) [![Go Report Card](https://goreportcard.com/badge/github.com/moond4rk/plist/v2)](https://goreportcard.com/report/github.com/moond4rk/plist/v2)
+[![Tests](https://github.com/moonD4rk/plist/actions/workflows/test.yml/badge.svg)](https://github.com/moonD4rk/plist/actions/workflows/test.yml) [![Lint](https://github.com/moonD4rk/plist/actions/workflows/lint.yml/badge.svg)](https://github.com/moonD4rk/plist/actions/workflows/lint.yml) [![Go Reference](https://pkg.go.dev/badge/github.com/moond4rk/plist/v2.svg)](https://pkg.go.dev/github.com/moond4rk/plist/v2)
 
 A modern Go library for encoding and decoding Apple property list files.
 
