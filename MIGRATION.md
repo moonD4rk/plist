@@ -239,7 +239,7 @@ A binary date is a 64-bit float of seconds since 2001. v2 converts the whole sec
 Promoting the exported fields of unexported embedded structs (see [Struct fields](#struct-fields)) can change what `Marshal` does with types that v1 encoded:
 
 - A promoted field of a type that cannot be encoded, such as a channel, makes `Marshal` return an error.
-- A promoted field that leads back to the value that holds it makes `Marshal` recurse until the program runs out of stack, since `Marshal` does not detect cycles.
+- A promoted field that leads back to the value that holds it makes `Marshal` return an error, as every value that contains itself does (see [Nesting depth and values that contain themselves](#nesting-depth-and-values-that-contain-themselves)).
 
 ### Panics
 
